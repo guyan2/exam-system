@@ -1,0 +1,23 @@
+{
+  "name": "exam-system",
+  "version": "1.0.0",
+  "description": "轻量级在线考试系统 - 支持选择题考试、考生姓名验证、多管理员登录、加密题库存储",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "init": "node tools/initData.js",
+    "manage-admins": "node tools/manageAdmins.js"
+  },
+  "keywords": ["exam", "online-exam", "sm4", "encryption"],
+  "license": "MIT",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.0.0",
+    "express": "^4.18.0",
+    "express-rate-limit": "^7.0.0",
+    "gm-crypt": "0.0.2",
+    "jsonwebtoken": "^9.0.0",
+    "multer": "^1.4.5-lts.1"
+  }
+}

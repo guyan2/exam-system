@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>试卷列表 - 在线考试系统</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .exam-detail-card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 16px; background: #fafbfc; }
+    .exam-detail-card .detail-row { display: flex; margin-bottom: 8px; font-size: 14px; }
+    .exam-detail-card .detail-label { width: 100px; color: #64748b; flex-shrink: 0; }
+    .exam-detail-card .detail-value { color: #1e293b; }
+    .section-detail { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; margin-top: 8px; }
+    .section-detail .section-name { font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+    .section-detail .type-stats { display: flex; gap: 16px; font-size: 13px; }
+    .section-detail .type-stats span { padding: 2px 8px; border-radius: 4px; }
+    .exam-list-item { display: flex; justify-content: space-between; align-items: center; padding: 16px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 8px; transition: all 0.2s; cursor: pointer; }
+    .exam-list-item:hover { border-color: #2563eb; box-shadow: 0 2px 8px rgba(37,99,235,0.1); }
+    .exam-list-item .exam-info { flex: 1; }
+    .exam-list-item .exam-info .exam-title { font-weight: 600; font-size: 15px; }
+    .exam-list-item .exam-info .exam-meta { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+    .exam-list-item .exam-actions { display: flex; gap: 6px; }
+    .back-btn { cursor: pointer; color: #2563eb; font-size: 14px; display: inline-flex; align-items: center; gap: 4px; margin-bottom: 16px; }
+    .back-btn:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-content">
+      <h1>📋 试卷列表</h1>
+      <div>
+        <span class="user-info" id="userInfo"></span>
+        <button class="logout-btn" onclick="logout()" style="margin-left:12px">退出登录</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dashboard-layout">
+    <div class="sidebar">
+      <div class="nav-item" onclick="navigate('dashboard')">📊 概览</div>
+      <div class="nav-item" onclick="navigate('questions')">📚 题库管理</div>
+      <div class="nav-item" onclick="navigate('exam-create')">📝 组卷管理</div>
+      <div class="nav-item active" onclick="navigate('exams')">📋 试卷列表</div>
+      <div class="nav-item" onclick="navigate('examinees')">👤 考试人管理</div>
+      <div class="nav-item" onclick="navigate('sessions')">🔐 会话管理</div>
+      <div class="nav-item" onclick="navigate('records')">📈 考试记录</div>
+      <div class="nav-item" onclick="navigate('admins')">👥 管理员管理</div>
+    </div>
+
+    <div class="dashboard-content">
+      <div id="loadingState" class="loading">
+        <div class="loading-spinner"></div>
+        <p class="mt-16">加载中...</p>
+      </div>
+
+      <div id="examsContent">
+        <!-- 列表视图 -->
+        <div id="listView">
+          <div class="card">
+            <div class="card-header">
+              <h2>📋 所有试卷</h2>
+              <button class="btn btn-primary btn-sm" onclick="navigate('exam-create')">+ 创建试卷</button>
+            </div>
+            <div id="examList"></div>
+          </div>
+        </div>
+
+        <!-- 详情视图 -->
+        <div id="detailView" style="display:none">
+          <div class="back-btn" onclick="showListView()">← 返回试卷列表</div>
+          <div class="card">
+            <div class="card-header">
+              <h2 id="detailTitle">试卷详情</h2>
+              <div id="detailActions"></div>
+            </div>
+            <div id="detailContent"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api';
+    let allExams = [];
+    let categories = [];
+
+    document.addEventListener('DOMContentLoaded', () => {
+      checkAuth();
+      loadExams();
+    });
+
+    function checkAuth() {
+      const token = localStorage.getItem('adminToken');
+      if (!token) { window.location.href = '/admin/login.html'; return; }
+      const adminInfo = JSON.parse(localStorage.getItem('adminInfo') || '{}');
+      document.getElementById('userInfo').textContent = `${adminInfo.username} (${adminInfo.role})`;
+    }
+
+    function logout() {
+      localStorage.removeItem('adminToken');
+      localStorage.removeItem('adminInfo');
+      window.location.href = '/admin/login.html';
+    }
+
+    function navigate(page) {
+      const paths = { 'dashboard': '/admin/dashboard.html', 'questions': '/admin/questions.html', 'exam-create': '/admin/exam-create.html', 'exams': '/admin/exams.html', 'examinees': '/admin/examinees.html', 'sessions': '/admin/sessions.html', 'records': '/admin/records.html', 'admins': '/admin/admins.html' };
+      window.location.href = paths[page] || paths.dashboard;
+    }
+
+    function getHeaders() {
+      return { 'Authorization': `Bearer ${localStorage.getItem('adminToken')}`, 'Content-Type': 'application/json' };
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      const div = document.createElement('div');
+      div.textContent = String(str);
+      return div.innerHTML;
+    }
+
+    function formatDate(dateStr) {
+      if (!dateStr) return '-';
+      return new Date(dateStr).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+
+    async function loadExams() {
+      try {
+        const [examRes, catRes] = await Promise.all([
+          fetch(`${API_BASE}/admin/exams`, { headers: getHeaders() }),
+          fetch(`${API_BASE}/admin/categories`, { headers: getHeaders() })
+        ]);
+        const examResult = await examRes.json();
+        const catResult = await catRes.json();
+        if (!examResult.success) throw new Error(examResult.message);
+        if (catResult.success) categories = catResult.data.categories || [];
+
+        allExams = examResult.data.exams || [];
+        document.getElementById('loadingState').classList.add('hidden');
+        renderExamList();
+
+        // 检查是否有详情参数
+        const params = new URLSearchParams(window.location.search);
+        const detailId = params.get('detail');
+        if (detailId) {
+          const exam = allExams.find(e => e.id === detailId);
+          if (exam) showDetailView(exam);
+        }
+      } catch (err) {
+        document.getElementById('loadingState').classList.add('hidden');
+        document.getElementById('examsContent').innerHTML = `<div class="alert alert-error">加载失败: ${err.message}</div>`;
+      }
+    }
+
+    function getCategoryName(categoryId) {
+      const cat = categories.find(c => c.id === categoryId);
+      return cat ? cat.name : categoryId;
+    }
+
+    // ==================== 列表视图 ====================
+
+    function renderExamList() {
+      const container = document.getElementById('examList');
+      if (allExams.length === 0) {
+        container.innerHTML = '<div class="empty-state"><div class="empty-icon">📋</div><p>暂无试卷，点击右上角创建</p></div>';
+        return;
+      }
+      container.innerHTML = allExams.map(e => {
+        const totalQuestions = e.sections.reduce((sum, s) => sum + (s.single.count || 0) + (s.multi.count || 0) + (s.judge.count || 0), 0);
+        const totalScore = e.sections.reduce((sum, s) => sum + (s.single.count || 0) * (s.single.scorePerQuestion || 0) + (s.multi.count || 0) * (s.multi.scorePerQuestion || 0) + (s.judge.count || 0) * (s.judge.scorePerQuestion || 0), 0);
+        return `
+          <div class="exam-list-item" onclick="showDetailViewById('${e.id}')">
+            <div class="exam-info">
+              <div class="exam-title">${escapeHtml(e.title)}</div>
+              <div class="exam-meta">
+                ${e.sections.length}个大题 | ${totalQuestions}题 | 总分${totalScore}分 | 时限${e.timeLimit}分钟 | 
+                <span class="badge ${e.status === 'active' ? 'badge-success' : 'badge-warning'}">${e.status === 'active' ? '已激活' : '已禁用'}</span>
+                | ${formatDate(e.createdAt)}
+              </div>
+            </div>
+            <div class="exam-actions" onclick="event.stopPropagation()">
+              <button class="btn btn-${e.status === 'active' ? 'warning' : 'success'} btn-sm" onclick="toggleStatus('${e.id}','${e.status}')">
+                ${e.status === 'active' ? '禁用' : '激活'}
+              </button>
+              <button class="btn btn-danger btn-sm" onclick="deleteExam('${e.id}','${escapeHtml(e.title)}')">删除</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function toggleStatus(examId, currentStatus) {
+      const newStatus = currentStatus === 'active' ? 'disabled' : 'active';
+      try {
+        const res = await fetch(`${API_BASE}/admin/exams/${examId}`, {
+          method: 'PUT', headers: getHeaders(),
+          body: JSON.stringify({ status: newStatus })
+        });
+        const result = await res.json();
+        if (!result.success) throw new Error(result.message);
+        await loadExams();
+      } catch (err) {
+        alert('操作失败: ' + err.message);
+      }
+    }
+
+    async function deleteExam(examId, title) {
+      if (!confirm(`确定要删除试卷「${title}」吗？`)) return;
+      try {
+        const res = await fetch(`${API_BASE}/admin/exams/${examId}`, {
+          method: 'DELETE', headers: getHeaders()
+        });
+        const result = await res.json();
+        if (!result.success) throw new Error(result.message);
+        await loadExams();
+      } catch (err) {
+        alert('删除失败: ' + err.message);
+      }
+    }
+
+    // ==================== 详情视图 ====================
+
+    function showDetailViewById(examId) {
+      const exam = allExams.find(e => e.id === examId);
+      if (exam) showDetailView(exam);
+    }
+
+    function showDetailView(exam) {
+      document.getElementById('listView').style.display = 'none';
+      document.getElementById('detailView').style.display = 'block';
+      document.getElementById('detailTitle').textContent = `📋 ${escapeHtml(exam.title)}`;
+
+      const totalQuestions = exam.sections.reduce((sum, s) => sum + (s.single.count || 0) + (s.multi.count || 0) + (s.judge.count || 0), 0);
+      const totalScore = exam.sections.reduce((sum, s) => sum + (s.single.count || 0) * (s.single.scorePerQuestion || 0) + (s.multi.count || 0) * (s.multi.scorePerQuestion || 0) + (s.judge.count || 0) * (s.judge.scorePerQuestion || 0), 0);
+
+      document.getElementById('detailActions').innerHTML = `
+        <button class="btn btn-${exam.status === 'active' ? 'warning' : 'success'} btn-sm" onclick="toggleStatus('${exam.id}','${exam.status}')">
+          ${exam.status === 'active' ? '禁用' : '激活'}
+        </button>
+        <button class="btn btn-danger btn-sm" onclick="deleteExam('${exam.id}','${escapeHtml(exam.title)}')">删除</button>
+      `;
+
+      let sectionsHtml = exam.sections.map((s, i) => {
+        const catName = getCategoryName(s.categoryId);
+        return `
+          <div class="section-detail">
+            <div class="section-name">📂 大题 #${i + 1}: ${escapeHtml(catName)}</div>
+            <div class="type-stats">
+              <span class="q-type q-type-single">单选: ${s.single.count}题 × ${s.single.scorePerQuestion}分 = ${(s.single.count || 0) * (s.single.scorePerQuestion || 0)}分</span>
+              <span class="q-type q-type-multi">多选: ${s.multi.count}题 × ${s.multi.scorePerQuestion}分 = ${(s.multi.count || 0) * (s.multi.scorePerQuestion || 0)}分</span>
+              <span class="q-type q-type-judge">判断: ${s.judge.count}题 × ${s.judge.scorePerQuestion}分 = ${(s.judge.count || 0) * (s.judge.scorePerQuestion || 0)}分</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('detailContent').innerHTML = `
+        <div class="exam-detail-card">
+          <div class="detail-row">
+            <span class="detail-label">试卷名称</span>
+            <span class="detail-value"><strong>${escapeHtml(exam.title)}</strong></span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">试卷 ID</span>
+            <span class="detail-value" style="font-size:13px;color:#94a3b8">${exam.id}</span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">状态</span>
+            <span class="detail-value"><span class="badge ${exam.status === 'active' ? 'badge-success' : 'badge-warning'}">${exam.status === 'active' ? '已激活' : '已禁用'}</span></span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">考试时限</span>
+            <span class="detail-value">${exam.timeLimit} 分钟</span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">题目总数</span>
+            <span class="detail-value">${totalQuestions} 题</span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">试卷总分</span>
+            <span class="detail-value"><strong>${totalScore} 分</strong></span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">创建时间</span>
+            <span class="detail-value">${formatDate(exam.createdAt)}</span>
+          </div>
+        </div>
+
+        <h3 style="font-size:16px;font-weight:600;margin-bottom:12px;color:#1e293b">📂 试卷组成</h3>
+        ${sectionsHtml}
+      `;
+    }
+
+    function showListView() {
+      document.getElementById('listView').style.display = 'block';
+      document.getElementById('detailView').style.display = 'none';
+      // 清除 URL 参数
+      const url = new URL(window.location);
+      url.searchParams.delete('detail');
+      window.history.replaceState({}, '', url);
+    }
+  </script>
+</body>
+</html>

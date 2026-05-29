@@ -1,0 +1,1 @@
+{"success":true,"data":{"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6ImFkbWluXzAwMSIsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoic3VwZXIiLCJpYXQiOjE3Nzk5Mzc2OTQsImV4cCI6MTc4MDAyNDA5NH0.AuuKP9DI4dKTrBZtZpU6uafEsxgHTpTNqHnhWx2R3s8","admin":{"id":"admin_001","username":"admin","role":"super"}}}

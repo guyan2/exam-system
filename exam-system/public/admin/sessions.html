@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>会话管理 - 在线考试系统</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .session-item { padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 8px; transition: all 0.2s; }
+    .session-item:hover { border-color: #2563eb; box-shadow: 0 2px 8px rgba(37,99,235,0.1); }
+    .session-item .session-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .session-item .session-name { font-weight: 600; font-size: 15px; }
+    .session-item .session-exam { font-size: 13px; color: #64748b; }
+    .session-item .session-meta { font-size: 12px; color: #94a3b8; display: flex; gap: 16px; flex-wrap: wrap; }
+    .session-item .session-meta span { display: inline-flex; align-items: center; gap: 4px; }
+    .session-item .session-actions { display: flex; gap: 8px; margin-top: 8px; }
+    .device-fingerprint { font-family: monospace; font-size: 11px; color: #94a3b8; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stats-grid .stat-box { background: #f8fafc; padding: 16px; border-radius: 8px; text-align: center; }
+    .stats-grid .stat-box .num { font-size: 28px; font-weight: 700; color: #2563eb; }
+    .stats-grid .stat-box .label { font-size: 12px; color: #64748b; margin-top: 4px; }
+    .filter-bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 20px; padding: 16px; background: #f8fafc; border-radius: 8px; }
+    .filter-bar .filter-group { display: flex; flex-direction: column; gap: 4px; }
+    .filter-bar .filter-group label { font-size: 12px; color: #64748b; font-weight: 500; }
+    .filter-bar .filter-group input, .filter-bar .filter-group select { padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; outline: none; }
+    .filter-bar .filter-group input:focus, .filter-bar .filter-group select:focus { border-color: #2563eb; }
+    .empty-state { text-align: center; padding: 40px 20px; color: #94a3b8; }
+    .empty-state .icon { font-size: 48px; margin-bottom: 12px; }
+    .empty-state p { font-size: 14px; }
+    .unbind-section { margin-top: 20px; }
+    .unbind-section .card { margin-bottom: 16px; }
+    .unbind-form { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+    .unbind-form .form-group { margin-bottom: 0; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-content">
+      <h1>🔐 会话管理</h1>
+      <div>
+        <span class="user-info" id="userInfo"></span>
+        <button class="logout-btn" onclick="logout()" style="margin-left:12px">退出登录</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dashboard-layout">
+    <div class="sidebar">
+      <div class="nav-item" onclick="navigate('dashboard')">📊 概览</div>
+      <div class="nav-item" onclick="navigate('questions')">📚 题库管理</div>
+      <div class="nav-item" onclick="navigate('exam-create')">📝 组卷管理</div>
+      <div class="nav-item" onclick="navigate('exams')">📋 试卷列表</div>
+      <div class="nav-item" onclick="navigate('examinees')">👤 考试人管理</div>
+      <div class="nav-item active" onclick="navigate('sessions')">🔐 会话管理</div>
+      <div class="nav-item" onclick="navigate('records')">📈 考试记录</div>
+      <div class="nav-item" onclick="navigate('admins')">👥 管理员管理</div>
+    </div>
+
+    <div class="dashboard-content">
+      <div id="loadingState" class="loading">
+        <div class="loading-spinner"></div>
+        <p class="mt-16">加载中...</p>
+      </div>
+
+      <div id="sessionsContent" style="display:none">
+        <!-- 设备绑定开关 -->
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-header">
+            <h2>🔒 设备绑定设置</h2>
+          </div>
+          <div style="padding:16px">
+            <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:8px">
+                <span style="font-size:14px;font-weight:500">设备绑定限制：</span>
+                <label class="toggle-switch" style="position:relative;display:inline-block;width:48px;height:26px">
+                  <input type="checkbox" id="deviceBindingToggle" onchange="toggleDeviceBinding()" style="opacity:0;width:0;height:0">
+                  <span class="toggle-slider" style="position:absolute;cursor:pointer;top:0;left:0;right:0;bottom:0;background:#ccc;border-radius:26px;transition:0.3s"></span>
+                </label>
+                <span id="bindingStatus" style="font-size:14px;font-weight:500;color:#16a34a">已开启</span>
+              </div>
+              <span style="font-size:12px;color:#94a3b8">开启后，同一台电脑同一试卷只能一名考生考试；关闭后，多人在同一台电脑上可分别考试互不影响</span>
+            </div>
+          </div>
+        </div>
+        <style>
+          .toggle-switch input:checked + .toggle-slider { background: #2563eb; }
+          .toggle-switch .toggle-slider::before { content:""; position:absolute; height:20px; width:20px; left:3px; bottom:3px; background:white; border-radius:50%; transition:0.3s; }
+          .toggle-switch input:checked + .toggle-slider::before { transform:translateX(22px); }
+        </style>
+
+        <!-- 统计 -->
+        <div class="stats-grid" id="statsGrid"></div>
+
+        <!-- 解除绑定 -->
+        <div class="unbind-section">
+          <div class="card">
+            <div class="card-header">
+              <h2>🔓 解除设备绑定</h2>
+            </div>
+            <div style="padding:16px">
+              <div class="unbind-form">
+                <div class="form-group">
+                  <label>设备指纹（Device Fingerprint）</label>
+                  <input type="text" class="form-input" id="unbindDeviceInput" placeholder="输入设备指纹解除绑定" style="width:350px">
+                </div>
+                <div class="form-group">
+                  <label>试卷ID（可选）</label>
+                  <input type="text" class="form-input" id="unbindDeviceExamId" placeholder="留空则解除所有试卷" style="width:180px">
+                </div>
+                <button class="btn btn-warning" onclick="unbindDevice()">🔓 解除绑定</button>
+              </div>
+              <div id="unbindDeviceResult" style="margin-top:8px;font-size:13px"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>🔓 按姓名清除会话</h2>
+            </div>
+            <div style="padding:16px">
+              <div class="unbind-form">
+                <div class="form-group">
+                  <label>考生姓名</label>
+                  <input type="text" class="form-input" id="unbindNameInput" placeholder="输入考生姓名清除其会话" style="width:250px">
+                </div>
+                <div class="form-group">
+                  <label>试卷ID（可选）</label>
+                  <input type="text" class="form-input" id="unbindNameExamId" placeholder="留空则清除所有试卷" style="width:180px">
+                </div>
+                <button class="btn btn-warning" onclick="unbindByName()">🔓 清除会话</button>
+              </div>
+              <div id="unbindNameResult" style="margin-top:8px;font-size:13px"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 筛选 -->
+        <div class="filter-bar">
+          <div class="filter-group">
+            <label>考生姓名</label>
+            <input type="text" id="filterName" placeholder="搜索姓名" style="width:140px" oninput="filterSessions()">
+          </div>
+          <div class="filter-group">
+            <label>试卷ID</label>
+            <input type="text" id="filterExamId" placeholder="搜索试卷ID" style="width:140px" oninput="filterSessions()">
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="refreshSessions()" style="align-self:flex-end">🔄 刷新</button>
+        </div>
+
+        <!-- 会话列表 -->
+        <div class="card">
+          <div class="card-header">
+            <h2>📋 活跃会话列表</h2>
+            <span style="font-size:13px;color:#64748b">共 <strong id="sessionCount">0</strong> 个会话</span>
+          </div>
+          <div id="sessionList">
+            <div class="empty-state">
+              <div class="icon">🔒</div>
+              <p>暂无活跃会话</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api';
+    let allSessions = [];
+
+    // 检查登录状态
+    const token = localStorage.getItem('adminToken');
+    const userInfo = JSON.parse(localStorage.getItem('adminUserInfo') || '{}');
+    if (!token) {
+      window.location.href = '/admin/login.html';
+    }
+    document.getElementById('userInfo').textContent = '👋 ' + (userInfo.username || '管理员');
+
+    function logout() {
+      localStorage.removeItem('adminToken');
+      localStorage.removeItem('adminUserInfo');
+      window.location.href = '/admin/login.html';
+    }
+
+    function navigate(page) {
+      const paths = { 'dashboard': '/admin/dashboard.html', 'questions': '/admin/questions.html', 'exam-create': '/admin/exam-create.html', 'exams': '/admin/exams.html', 'examinees': '/admin/examinees.html', 'sessions': '/admin/sessions.html', 'records': '/admin/records.html', 'admins': '/admin/admins.html' };
+      if (paths[page]) window.location.href = paths[page];
+    }
+
+    async function apiFetch(url, options = {}) {
+      const headers = { ...options.headers, 'Authorization': 'Bearer ' + token };
+      if (!options.headers || !options.headers['Content-Type']) {
+        headers['Content-Type'] = 'application/json';
+      }
+      const res = await fetch(API_BASE + url, { ...options, headers });
+      return res.json();
+    }
+
+    // 加载会话列表
+    async function loadSessions() {
+      document.getElementById('loadingState').style.display = 'flex';
+      document.getElementById('sessionsContent').style.display = 'none';
+      const data = await apiFetch('/admin/sessions');
+      document.getElementById('loadingState').style.display = 'none';
+      document.getElementById('sessionsContent').style.display = 'block';
+      if (data.success) {
+        allSessions = (data.data && data.data.sessions) || [];
+        renderStats();
+        renderSessions();
+      }
+    }
+
+    // 渲染统计
+    function renderStats() {
+      const total = allSessions.length;
+      const uniqueNames = new Set(allSessions.map(s => s.name)).size;
+      const uniqueDevices = new Set(allSessions.map(s => s.deviceFingerprint).filter(Boolean)).size;
+      const uniqueExams = new Set(allSessions.map(s => s.examId)).size;
+      document.getElementById('statsGrid').innerHTML = `
+        <div class="stat-box"><div class="num">${total}</div><div class="label">总会话数</div></div>
+        <div class="stat-box"><div class="num">${uniqueNames}</div><div class="label">考生人数</div></div>
+        <div class="stat-box"><div class="num">${uniqueDevices}</div><div class="label">设备数</div></div>
+        <div class="stat-box"><div class="num">${uniqueExams}</div><div class="label">涉及试卷数</div></div>
+      `;
+    }
+
+    // 渲染会话列表
+    function renderSessions() {
+      const filterName = document.getElementById('filterName').value.trim().toLowerCase();
+      const filterExamId = document.getElementById('filterExamId').value.trim().toLowerCase();
+      let filtered = allSessions;
+      if (filterName) filtered = filtered.filter(s => s.name.toLowerCase().includes(filterName));
+      if (filterExamId) filtered = filtered.filter(s => (s.examId || '').toLowerCase().includes(filterExamId));
+
+      document.getElementById('sessionCount').textContent = filtered.length;
+      const container = document.getElementById('sessionList');
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="empty-state"><div class="icon">🔒</div><p>暂无匹配的会话</p></div>';
+        return;
+      }
+      container.innerHTML = filtered.map(s => {
+        const startTime = s.startTime ? new Date(s.startTime).toLocaleString('zh-CN') : '未知';
+        const deviceFp = s.deviceFingerprint || '无';
+        const ip = s.ip || '未知';
+        const examTitle = s.examId || '未知';
+        return `<div class="session-item">
+          <div class="session-header">
+            <div>
+              <span class="session-name">${escapeHtml(s.name)}</span>
+              <span class="session-exam">📋 ${escapeHtml(examTitle)}</span>
+            </div>
+            <span class="session-id" style="font-size:11px;color:#94a3b8">ID: ${escapeHtml(s.sessionId || '')}</span>
+          </div>
+          <div class="session-meta">
+            <span>🕐 ${startTime}</span>
+            <span>🌐 IP: ${escapeHtml(ip)}</span>
+            <span>📱 设备: <span class="device-fingerprint" title="${escapeHtml(deviceFp)}">${escapeHtml(deviceFp.substring(0, 32))}${deviceFp.length > 32 ? '...' : ''}</span></span>
+          </div>
+          <div class="session-actions">
+            <button class="btn btn-danger btn-sm" onclick="deleteSession('${escapeHtml(s.sessionId)}')">🗑 删除会话</button>
+            <button class="btn btn-warning btn-sm" onclick="unbindDeviceByFp('${escapeHtml(deviceFp)}')">🔓 解除此设备</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function filterSessions() {
+      renderSessions();
+    }
+
+    function refreshSessions() {
+      loadSessions();
+    }
+
+    // 删除单个会话
+    async function deleteSession(sessionId) {
+      if (!confirm('确定要删除此会话吗？')) return;
+      // 使用清除设备的方式，但只针对这个session... 实际上我们通过name来删除
+      // 先找到这个session
+      const session = allSessions.find(s => s.sessionId === sessionId);
+      if (!session) { alert('会话不存在'); return; }
+      const data = await apiFetch('/admin/sessions/name', {
+        method: 'DELETE',
+        body: JSON.stringify({ name: session.name, examId: session.examId })
+      });
+      if (data.success) {
+        loadSessions();
+      } else {
+        alert(data.message || '删除失败');
+      }
+    }
+
+    // 按设备指纹解除绑定
+    async function unbindDeviceByFp(fp) {
+      if (!fp || fp === '无') { alert('无效的设备指纹'); return; }
+      if (!confirm('确定要解除此设备的所有绑定吗？')) return;
+      const data = await apiFetch('/admin/sessions/device', {
+        method: 'DELETE',
+        body: JSON.stringify({ deviceFingerprint: fp })
+      });
+      if (data.success) {
+        document.getElementById('unbindDeviceResult').innerHTML = '<span style="color:#16a34a">✅ 已解除设备绑定</span>';
+        loadSessions();
+      } else {
+        document.getElementById('unbindDeviceResult').innerHTML = '<span style="color:#dc2626">❌ ' + (data.message || '操作失败') + '</span>';
+      }
+    }
+
+    // 手动输入设备指纹解除绑定
+    async function unbindDevice() {
+      const fp = document.getElementById('unbindDeviceInput').value.trim();
+      if (!fp) { document.getElementById('unbindDeviceResult').innerHTML = '<span style="color:#dc2626">请输入设备指纹</span>'; return; }
+      const examId = document.getElementById('unbindDeviceExamId').value.trim() || undefined;
+      if (!confirm('确定要解除此设备的所有绑定吗？')) return;
+      const data = await apiFetch('/admin/sessions/device', {
+        method: 'DELETE',
+        body: JSON.stringify({ deviceFingerprint: fp, examId })
+      });
+      if (data.success) {
+        document.getElementById('unbindDeviceResult').innerHTML = '<span style="color:#16a34a">✅ 已解除设备绑定</span>';
+        document.getElementById('unbindDeviceInput').value = '';
+        document.getElementById('unbindDeviceExamId').value = '';
+        loadSessions();
+      } else {
+        document.getElementById('unbindDeviceResult').innerHTML = '<span style="color:#dc2626">❌ ' + (data.message || '操作失败') + '</span>';
+      }
+    }
+
+    // 按姓名清除会话
+    async function unbindByName() {
+      const name = document.getElementById('unbindNameInput').value.trim();
+      if (!name) { document.getElementById('unbindNameResult').innerHTML = '<span style="color:#dc2626">请输入考生姓名</span>'; return; }
+      const examId = document.getElementById('unbindNameExamId').value.trim() || undefined;
+      if (!confirm(`确定要清除「${name}」的所有会话吗？`)) return;
+      const data = await apiFetch('/admin/sessions/name', {
+        method: 'DELETE',
+        body: JSON.stringify({ name, examId })
+      });
+      if (data.success) {
+        document.getElementById('unbindNameResult').innerHTML = '<span style="color:#16a34a">✅ 已清除会话</span>';
+        document.getElementById('unbindNameInput').value = '';
+        document.getElementById('unbindNameExamId').value = '';
+        loadSessions();
+      } else {
+        document.getElementById('unbindNameResult').innerHTML = '<span style="color:#dc2626">❌ ' + (data.message || '操作失败') + '</span>';
+      }
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    // 加载设备绑定开关状态
+    async function loadDeviceBindingStatus() {
+      try {
+        const data = await apiFetch('/admin/settings/device-binding');
+        if (data.success) {
+          const enabled = data.data && data.data.enabled;
+          document.getElementById('deviceBindingToggle').checked = enabled;
+          document.getElementById('bindingStatus').textContent = enabled ? '已开启' : '已关闭';
+          document.getElementById('bindingStatus').style.color = enabled ? '#16a34a' : '#dc2626';
+        }
+      } catch (err) {
+        console.error('加载设备绑定状态失败:', err);
+      }
+    }
+
+    // 切换设备绑定开关
+    async function toggleDeviceBinding() {
+      const enabled = document.getElementById('deviceBindingToggle').checked;
+      try {
+        const data = await apiFetch('/admin/settings/device-binding', {
+          method: 'PUT',
+          body: JSON.stringify({ enabled })
+        });
+        if (data.success) {
+          document.getElementById('bindingStatus').textContent = enabled ? '已开启' : '已关闭';
+          document.getElementById('bindingStatus').style.color = enabled ? '#16a34a' : '#dc2626';
+        } else {
+          document.getElementById('deviceBindingToggle').checked = !enabled;
+          alert(data.message || '设置失败');
+        }
+      } catch (err) {
+        document.getElementById('deviceBindingToggle').checked = !enabled;
+        alert('设置失败: ' + err.message);
+      }
+    }
+
+    // 初始化
+    loadDeviceBindingStatus();
+    loadSessions();
+  </script>
+</body>
+</html>

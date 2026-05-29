@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>答题 - 在线考试系统</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .question-card.correct {
+      border-left-color: #16a34a;
+      background: #f0fdf4;
+    }
+    .question-card.wrong {
+      border-left-color: #dc2626;
+      background: #fef2f2;
+    }
+    .option-item.correct-option {
+      border-color: #16a34a;
+      background: #f0fdf4;
+    }
+    .option-item.wrong-option {
+      border-color: #dc2626;
+      background: #fef2f2;
+    }
+    .cheat-warning {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      background: #dc2626;
+      color: white;
+      text-align: center;
+      padding: 8px;
+      font-size: 13px;
+      z-index: 1000;
+      animation: slideDown 0.3s;
+    }
+    @keyframes slideDown {
+      from { transform: translateY(-100%); }
+      to { transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="exam-container" id="app">
+    <!-- 顶部信息栏 -->
+    <div class="exam-header" id="examHeader">
+      <div>
+        <div class="exam-title" id="examTitle">加载中...</div>
+        <div style="font-size:12px;color:#64748b;margin-top:4px">
+          考生: <span id="studentName"></span>
+        </div>
+      </div>
+      <div>
+        <div class="timer" id="timer">00:00</div>
+        <div style="font-size:12px;color:#64748b;text-align:center">剩余时间</div>
+      </div>
+    </div>
+
+    <!-- 进度条 -->
+    <div class="progress-bar">
+      <div class="progress-fill" id="progressFill" style="width:0%"></div>
+    </div>
+
+    <!-- 加载状态 -->
+    <div id="loadingState" class="loading">
+      <div class="loading-spinner"></div>
+      <p class="mt-16">正在加载试卷...</p>
+    </div>
+
+    <!-- 答题区 -->
+    <div id="examContent" class="hidden">
+      <div id="questionsContainer"></div>
+      
+      <div style="text-align:center;margin-top:24px;padding:20px">
+        <button class="btn btn-primary btn-lg" id="submitBtn" onclick="submitExam()">
+          提交试卷
+        </button>
+      </div>
+    </div>
+
+    <!-- 结果区 -->
+    <div id="resultContent" class="hidden">
+      <div class="card result-card">
+        <div style="font-size:48px;margin-bottom:8px" id="resultEmoji">🎉</div>
+        <h2 style="font-size:20px;color:#1e293b">考试完成！</h2>
+        <div class="result-score" id="resultScore">0 / 0</div>
+        
+        <div class="result-detail" id="resultDetails"></div>
+
+        <div style="margin-top:20px">
+          <button class="btn btn-outline" onclick="viewWrongQuestions()" id="viewWrongBtn">
+            📖 查看错题解析
+          </button>
+        </div>
+
+        <div style="margin-top:16px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+          <button class="btn btn-primary" onclick="goBack()">返回考试列表</button>
+          <button class="btn btn-outline" onclick="location.reload()">重新考试</button>
+        </div>
+      </div>
+
+      <!-- 错题解析区 -->
+      <div id="wrongQuestionsSection" class="hidden">
+        <h3 style="font-size:16px;margin-bottom:16px;color:#1e293b">📖 错题解析</h3>
+        <div id="wrongQuestionsContainer"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api';
+    let examData = null;
+    let timerInterval = null;
+    let timeLeft = 0;
+    let switchCount = 0;
+    let isSubmitted = false;
+    let sessionId = null;
+
+    // ==================== 令牌管理 ====================
+
+    function getToken() {
+      return localStorage.getItem('studentToken');
+    }
+
+    function getAuthHeaders() {
+      const token = getToken();
+      return {
+        'Content-Type': 'application/json',
+        'X-Student-Token': token || ''
+      };
+    }
+
+    // ==================== 防作弊 ====================
+    
+    // 防复制粘贴
+    document.addEventListener('copy', (e) => e.preventDefault());
+    document.addEventListener('paste', (e) => e.preventDefault());
+    document.addEventListener('cut', (e) => e.preventDefault());
+    document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // 切屏检测
+    document.addEventListener('visibilitychange', () => {
+      if (isSubmitted) return;
+      if (document.hidden) {
+        switchCount++;
+        showCheatWarning(`⚠ 检测到切屏 (${switchCount}次)`);
+      }
+    });
+
+    // 禁止 F5 / Ctrl+R / Ctrl+W 等操作
+    document.addEventListener('keydown', (e) => {
+      // F5
+      if (e.key === 'F5') {
+        e.preventDefault();
+        showCheatWarning('⚠ 禁止刷新页面');
+      }
+      // Ctrl+R / Ctrl+F5
+      if ((e.ctrlKey && e.key === 'r') || (e.ctrlKey && e.key === 'R')) {
+        e.preventDefault();
+        showCheatWarning('⚠ 禁止刷新页面');
+      }
+      // Ctrl+W 关闭标签页
+      if (e.ctrlKey && (e.key === 'w' || e.key === 'W')) {
+        e.preventDefault();
+        showCheatWarning('⚠ 禁止关闭页面');
+      }
+    });
+
+    // 禁止浏览器后退
+    window.addEventListener('popstate', (e) => {
+      if (!isSubmitted && examData) {
+        e.preventDefault();
+        showCheatWarning('⚠ 禁止后退');
+        // 重新push当前状态
+        window.history.pushState(null, '', window.location.href);
+      }
+    });
+
+    // 页面加载时push一个状态，防止后退
+    window.history.pushState(null, '', window.location.href);
+
+    // 页面关闭/刷新警告
+    window.addEventListener('beforeunload', (e) => {
+      if (!isSubmitted && examData) {
+        e.preventDefault();
+        e.returnValue = '考试进行中，确定要离开吗？';
+        return '考试进行中，确定要离开吗？';
+      }
+    });
+
+    function showCheatWarning(msg) {
+      const existing = document.querySelector('.cheat-warning');
+      if (existing) existing.remove();
+      
+      const warning = document.createElement('div');
+      warning.className = 'cheat-warning';
+      warning.textContent = msg;
+      document.body.prepend(warning);
+      
+      setTimeout(() => warning.remove(), 3000);
+    }
+
+    // ==================== 初始化 ====================
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      const params = new URLSearchParams(window.location.search);
+      const examId = params.get('examId');
+      const token = getToken();
+
+      // 不再从 URL 获取 name！身份验证完全依赖令牌
+      if (!examId || !token) {
+        alert('请先登录');
+        window.location.href = '/student/login.html';
+        return;
+      }
+
+      // 从令牌中获取姓名（通过验证接口）
+      try {
+        const verifyRes = await fetch(`${API_BASE}/student/verify`, {
+          headers: { 'X-Student-Token': token }
+        });
+        const verifyData = await verifyRes.json();
+        
+        if (!verifyData.success) {
+          alert('登录已过期，请重新登录');
+          localStorage.removeItem('studentToken');
+          window.location.href = '/student/login.html';
+          return;
+        }
+
+        const name = verifyData.data.name;
+        document.getElementById('studentName').textContent = name;
+        await loadExam(examId, token);
+      } catch (err) {
+        alert('网络错误，请检查服务器连接');
+        window.location.href = '/student/login.html';
+      }
+    });
+
+    async function loadExam(examId, token) {
+      try {
+        const res = await fetch(`${API_BASE}/exam/${examId}`, {
+          headers: { 'X-Student-Token': token }
+        });
+        const result = await res.json();
+
+        if (!result.success) {
+          alert(result.message || '加载试卷失败');
+          window.location.href = '/student/login.html';
+          return;
+        }
+
+        examData = result.data;
+        // 保存会话ID（提交时需要）
+        sessionId = result.data.sessionId;
+        
+        renderQuestions(examData.exam.questions);
+        startTimer(examData.exam.timeLimit * 60);
+
+        document.getElementById('examTitle').textContent = examData.exam.title;
+        document.getElementById('loadingState').classList.add('hidden');
+        document.getElementById('examContent').classList.remove('hidden');
+
+      } catch (err) {
+        alert('网络错误，请检查服务器连接');
+        window.location.href = '/student/login.html';
+      }
+    }
+
+    // ==================== 渲染题目 ====================
+
+    function renderQuestions(questions) {
+      const container = document.getElementById('questionsContainer');
+      
+      if (!questions || questions.length === 0) {
+        container.innerHTML = '<div class="empty-state"><p>暂无题目</p></div>';
+        return;
+      }
+
+      let html = '';
+      let currentType = '';
+      let typeCounts = { single: 0, multi: 0, judge: 0 };
+      let globalIndex = 0;
+
+      questions.forEach((q, idx) => {
+        const typeLabel = { single: '单选题', multi: '多选题', judge: '判断题' }[q.type] || q.type;
+        const typeClass = { single: 'q-type-single', multi: 'q-type-multi', judge: 'q-type-judge' }[q.type] || '';
+
+        if (q.type !== currentType) {
+          currentType = q.type;
+          typeCounts[q.type] = 0;
+          const typeTotal = questions.filter(x => x.type === q.type).length;
+          html += `<div class="section-title">━━ ${typeLabel}（共${typeTotal}题）━━</div>`;
+        }
+
+        typeCounts[q.type]++;
+        globalIndex++;
+        const qIndex = typeCounts[q.type];
+
+        html += `
+          <div class="question-card" id="q-${q.id}">
+            <div class="q-number">第 ${globalIndex} 题</div>
+            <span class="q-type ${typeClass}">${typeLabel}</span>
+            <div class="q-content">${escapeHtml(q.content)}</div>
+            <div class="options" id="options-${q.id}">
+              ${renderOptions(q, qIndex)}
+            </div>
+          </div>
+        `;
+      });
+
+      container.innerHTML = html;
+      updateProgress();
+    }
+
+    function renderOptions(q, qIndex) {
+      if (q.type === 'judge') {
+        return `
+          <label class="option-item" onclick="selectOption('${q.id}', 'A', '${q.type}')">
+            <input type="radio" name="q_${q.id}" value="A" onchange="selectOption('${q.id}', 'A', '${q.type}')">
+            A. 正确
+          </label>
+          <label class="option-item" onclick="selectOption('${q.id}', 'B', '${q.type}')">
+            <input type="radio" name="q_${q.id}" value="B" onchange="selectOption('${q.id}', 'B', '${q.type}')">
+            B. 错误
+          </label>
+        `;
+      }
+
+      return q.options.map((opt, i) => {
+        const letter = String.fromCharCode(65 + i); // A, B, C, D, E...
+        const inputType = q.type === 'multi' ? 'checkbox' : 'radio';
+        const inputName = q.type === 'multi' ? `q_${q.id}[]` : `q_${q.id}`;
+        
+        return `
+          <label class="option-item" onclick="selectOption('${q.id}', '${letter}', '${q.type}')">
+            <input type="${inputType}" name="${inputName}" value="${letter}" 
+                   onchange="selectOption('${q.id}', '${letter}', '${q.type}')">
+            ${escapeHtml(opt)}
+          </label>
+        `;
+      }).join('');
+    }
+
+    // ==================== 选项选择 ====================
+
+    function selectOption(qId, value, type) {
+      if (isSubmitted) return;
+
+      const container = document.getElementById(`options-${qId}`);
+      const inputs = container.querySelectorAll('input');
+
+      if (type === 'single' || type === 'judge') {
+        inputs.forEach(inp => {
+          inp.checked = inp.value === value;
+          inp.closest('.option-item').classList.toggle('selected', inp.checked);
+        });
+      } else {
+        // 多选题
+        inputs.forEach(inp => {
+          if (inp.value === value) {
+            inp.checked = !inp.checked;
+          }
+          inp.closest('.option-item').classList.toggle('selected', inp.checked);
+        });
+      }
+
+      updateProgress();
+    }
+
+    // ==================== 进度更新 ====================
+
+    function updateProgress() {
+      const questions = examData?.exam?.questions || [];
+      let answered = 0;
+
+      questions.forEach(q => {
+        const container = document.getElementById(`options-${q.id}`);
+        if (!container) return;
+        const checked = container.querySelectorAll('input:checked');
+        if (checked.length > 0) answered++;
+      });
+
+      const progress = questions.length > 0 ? (answered / questions.length) * 100 : 0;
+      document.getElementById('progressFill').style.width = `${progress}%`;
+    }
+
+    // ==================== 计时器 ====================
+
+    function startTimer(seconds) {
+      timeLeft = seconds;
+      updateTimerDisplay();
+
+      timerInterval = setInterval(() => {
+        timeLeft--;
+        updateTimerDisplay();
+
+        if (timeLeft <= 0) {
+          clearInterval(timerInterval);
+          alert('时间到！系统将自动提交试卷。');
+          submitExam();
+        }
+      }, 1000);
+    }
+
+    function updateTimerDisplay() {
+      const minutes = Math.floor(timeLeft / 60);
+      const seconds = timeLeft % 60;
+      const display = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+      const timerEl = document.getElementById('timer');
+      timerEl.textContent = display;
+
+      if (timeLeft <= 60) {
+        timerEl.classList.add('warning');
+      } else {
+        timerEl.classList.remove('warning');
+      }
+    }
+
+    // ==================== 提交试卷 ====================
+
+    async function submitExam() {
+      if (isSubmitted) return;
+      
+      const confirm = window.confirm('确定要提交试卷吗？提交后不可修改。');
+      if (!confirm) return;
+
+      isSubmitted = true;
+      document.getElementById('submitBtn').disabled = true;
+      document.getElementById('submitBtn').textContent = '提交中...';
+
+      clearInterval(timerInterval);
+
+      const questions = examData.exam.questions;
+      const answers = {};
+
+      questions.forEach(q => {
+        const container = document.getElementById(`options-${q.id}`);
+        if (!container) return;
+        const checked = container.querySelectorAll('input:checked');
+        
+        if (q.type === 'multi') {
+          answers[q.id] = Array.from(checked).map(inp => inp.value);
+        } else {
+          answers[q.id] = checked.length > 0 ? checked[0].value : null;
+        }
+      });
+
+      try {
+        const res = await fetch(`${API_BASE}/submit`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            examId: examData.exam.id,
+            answers,
+            sessionId: sessionId
+          })
+        });
+        const result = await res.json();
+
+        if (result.success) {
+          showResult(result.data);
+        } else {
+          alert(result.message || '提交失败');
+          isSubmitted = false;
+          document.getElementById('submitBtn').disabled = false;
+          document.getElementById('submitBtn').textContent = '提交试卷';
+        }
+      } catch (err) {
+        alert('网络错误，请检查服务器连接');
+        isSubmitted = false;
+        document.getElementById('submitBtn').disabled = false;
+        document.getElementById('submitBtn').textContent = '提交试卷';
+      }
+    }
+
+    // ==================== 显示结果 ====================
+
+    function showResult(data) {
+      document.getElementById('examContent').classList.add('hidden');
+      document.getElementById('resultContent').classList.remove('hidden');
+      document.getElementById('examHeader').classList.add('hidden');
+
+      const percentage = data.total > 0 ? Math.round((data.score / data.total) * 100) : 0;
+      document.getElementById('resultEmoji').textContent = percentage >= 80 ? '🎉' : percentage >= 60 ? '👍' : '💪';
+      document.getElementById('resultScore').textContent = `${data.score} / ${data.total}`;
+
+      // 详细统计
+      let detailHtml = '';
+      const typeNames = { single: '单选题', multi: '多选题', judge: '判断题' };
+      
+      if (data.details) {
+        Object.entries(data.details).forEach(([catId, catDetail]) => {
+          Object.entries(catDetail).forEach(([type, stat]) => {
+            if (stat.total > 0) {
+              detailHtml += `
+                <div class="result-stat">
+                  <div class="stat-label">${typeNames[type] || type}</div>
+                  <div class="stat-value">${stat.correct}/${stat.total}</div>
+                  <div style="font-size:13px;color:#2563eb;font-weight:600">${stat.score}分</div>
+                </div>
+              `;
+            }
+          });
+        });
+      }
+      document.getElementById('resultDetails').innerHTML = detailHtml;
+
+      // 保存错题数据
+      if (data.wrongQuestions && data.wrongQuestions.length > 0) {
+        window.wrongQuestions = data.wrongQuestions;
+        document.getElementById('viewWrongBtn').classList.remove('hidden');
+      } else {
+        document.getElementById('viewWrongBtn').classList.add('hidden');
+      }
+    }
+
+    // ==================== 错题解析 ====================
+
+    function viewWrongQuestions() {
+      const section = document.getElementById('wrongQuestionsSection');
+      const container = document.getElementById('wrongQuestionsContainer');
+      
+      if (section.classList.contains('hidden')) {
+        section.classList.remove('hidden');
+        
+        if (window.wrongQuestions && window.wrongQuestions.length > 0) {
+          container.innerHTML = window.wrongQuestions.map((q, idx) => {
+            const typeLabel = { single: '单选题', multi: '多选题', judge: '判断题' }[q.type] || q.type;
+            const userAnswer = Array.isArray(q.userAnswer) ? q.userAnswer.join(', ') : q.userAnswer;
+            const correctAnswer = Array.isArray(q.correctAnswer) ? q.correctAnswer.join(', ') : q.correctAnswer;
+
+            return `
+              <div class="question-card wrong-question">
+                <div class="q-number">错题 ${idx + 1}</div>
+                <span class="q-type ${q.type === 'single' ? 'q-type-single' : q.type === 'multi' ? 'q-type-multi' : 'q-type-judge'}">${typeLabel}</span>
+                <div class="q-content">${escapeHtml(q.content)}</div>
+                <div style="margin-top:8px">
+                  <div class="user-answer">❌ 你的答案: ${escapeHtml(String(userAnswer))}</div>
+                  <div class="correct-answer">✅ 正确答案: ${escapeHtml(String(correctAnswer))}</div>
+                </div>
+                <div class="explanation">
+                  <strong>📖 解析：</strong>${escapeHtml(q.explanation || '无解析')}
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+      } else {
+        section.classList.add('hidden');
+      }
+    }
+
+    // ==================== 工具函数 ====================
+
+    function goBack() {
+      window.location.href = '/student/login.html';
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      const div = document.createElement('div');
+      div.textContent = String(str);
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>

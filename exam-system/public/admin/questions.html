@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>题库管理 - 在线考试系统</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .questions-layout { display: flex; gap: 24px; align-items: flex-start; }
+    .category-panel { width: 280px; flex-shrink: 0; }
+    .question-panel { flex: 1; min-width: 0; }
+    .category-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-radius: 8px; cursor: pointer; transition: all 0.2s; margin-bottom: 4px; }
+    .category-item:hover { background: #f1f5f9; }
+    .category-item.active { background: #eff6ff; color: #2563eb; font-weight: 600; }
+    .category-item .cat-name { flex: 1; }
+    .category-item .cat-count { font-size: 12px; color: #94a3b8; margin-left: 8px; }
+    .category-item .cat-actions { display: none; gap: 4px; }
+    .category-item:hover .cat-actions { display: flex; }
+    .question-filter { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+    .question-filter .filter-btn { padding: 6px 16px; border-radius: 20px; border: 1px solid #e2e8f0; background: white; cursor: pointer; font-size: 13px; transition: all 0.2s; }
+    .question-filter .filter-btn:hover { border-color: #2563eb; color: #2563eb; }
+    .question-filter .filter-btn.active { background: #2563eb; color: white; border-color: #2563eb; }
+    .question-item { padding: 16px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 12px; transition: all 0.2s; }
+    .question-item:hover { border-color: #2563eb; box-shadow: 0 2px 8px rgba(37,99,235,0.1); }
+    .question-item .q-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
+    .question-item .q-content { font-size: 14px; color: #1e293b; line-height: 1.6; }
+    .question-item .q-options { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .question-item .q-option { padding: 4px 10px; background: #f8fafc; border-radius: 4px; font-size: 13px; color: #475569; }
+    .question-item .q-answer { margin-top: 8px; padding: 6px 10px; background: #dcfce7; border-radius: 4px; font-size: 13px; color: #15803d; }
+    .question-item .q-explanation { margin-top: 6px; padding: 6px 10px; background: #f0f4ff; border-radius: 4px; font-size: 13px; color: #475569; border-left: 3px solid #2563eb; }
+    .question-item .q-actions { display: flex; gap: 6px; margin-top: 10px; }
+    .add-cat-input { display: flex; gap: 8px; margin-bottom: 12px; }
+    .option-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+    .option-row input { flex: 1; }
+    .option-row .remove-opt { color: #dc2626; cursor: pointer; font-size: 18px; line-height: 1; }
+    .judge-options { display: flex; gap: 16px; }
+    .judge-options label { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 8px 16px; border: 1px solid #e2e8f0; border-radius: 8px; }
+    .judge-options label:hover { border-color: #2563eb; }
+    .judge-options input:checked + span { color: #2563eb; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-content">
+      <h1>📚 题库管理</h1>
+      <div>
+        <span class="user-info" id="userInfo"></span>
+        <button class="logout-btn" onclick="logout()" style="margin-left:12px">退出登录</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dashboard-layout">
+    <div class="sidebar">
+      <div class="nav-item" onclick="navigate('dashboard')">📊 概览</div>
+      <div class="nav-item active" onclick="navigate('questions')">📚 题库管理</div>
+      <div class="nav-item" onclick="navigate('exam-create')">📝 组卷管理</div>
+      <div class="nav-item" onclick="navigate('exams')">📋 试卷列表</div>
+      <div class="nav-item" onclick="navigate('examinees')">👤 考试人管理</div>
+      <div class="nav-item" onclick="navigate('sessions')">🔐 会话管理</div>
+      <div class="nav-item" onclick="navigate('records')">📈 考试记录</div>
+      <div class="nav-item" onclick="navigate('admins')">👥 管理员管理</div>
+    </div>
+
+    <div class="dashboard-content">
+      <div id="loadingState" class="loading">
+        <div class="loading-spinner"></div>
+        <p class="mt-16">加载中...</p>
+      </div>
+
+      <div id="questionsContent" class="questions-layout">
+        <!-- 左侧：大类列表 -->
+        <div class="category-panel">
+          <div class="card">
+            <div class="card-header">
+              <h3>📂 题库大类</h3>
+            </div>
+            <div class="add-cat-input">
+              <input type="text" class="form-input" id="newCategoryName" placeholder="新大类名称" style="flex:1">
+              <button class="btn btn-primary btn-sm" onclick="addCategory()">添加</button>
+            </div>
+            <div id="categoryList"></div>
+          </div>
+        </div>
+
+        <!-- 右侧：题目列表 -->
+        <div class="question-panel">
+          <div class="card">
+            <div class="card-header">
+              <h3 id="selectedCategoryTitle">请选择一个大类</h3>
+              <div id="questionActions" style="display:none;display:flex;gap:8px">
+                <button class="btn btn-outline btn-sm" onclick="showImportModal()">📥 批量导入</button>
+                <button class="btn btn-primary btn-sm" onclick="showAddQuestionModal()">+ 添加题目</button>
+              </div>
+            </div>
+
+            <div class="question-filter" id="questionFilter" style="display:none">
+              <button class="filter-btn active" data-type="all" onclick="filterQuestions('all')">全部</button>
+              <button class="filter-btn" data-type="single" onclick="filterQuestions('single')">单选题</button>
+              <button class="filter-btn" data-type="multi" onclick="filterQuestions('multi')">多选题</button>
+              <button class="filter-btn" data-type="judge" onclick="filterQuestions('judge')">判断题</button>
+            </div>
+
+            <div id="questionList">
+              <div class="empty-state">
+                <div class="empty-icon">📖</div>
+                <p>请从左侧选择一个题库大类</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 添加/编辑题目弹窗 -->
+  <div class="modal-overlay" id="questionModal" style="display:none">
+    <div class="modal" style="max-width:700px">
+      <h3 id="modalTitle">添加题目</h3>
+      <input type="hidden" id="editQuestionId">
+      <input type="hidden" id="editQuestionType">
+
+      <div class="form-group">
+        <label>题型</label>
+        <select class="form-select" id="questionType" onchange="onTypeChange()">
+          <option value="single">单选题</option>
+          <option value="multi">多选题</option>
+          <option value="judge">判断题</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>题目内容</label>
+        <textarea class="form-input" id="questionContent" rows="3" placeholder="请输入题目内容"></textarea>
+      </div>
+
+      <!-- 选项区域（单选/多选题） -->
+      <div id="optionsArea">
+        <div class="flex-between mb-8">
+          <label style="font-size:14px;font-weight:500;color:#374151">选项</label>
+          <button class="btn btn-outline btn-sm" onclick="addOption()">+ 添加选项</button>
+        </div>
+        <div id="optionsList"></div>
+      </div>
+
+      <!-- 判断题选项 -->
+      <div id="judgeArea" style="display:none">
+        <div class="form-group">
+          <label>正确答案</label>
+          <div class="judge-options">
+            <label><input type="radio" name="judgeAnswer" value="true"> <span>正确</span></label>
+            <label><input type="radio" name="judgeAnswer" value="false"> <span>错误</span></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>正确答案</label>
+        <div id="answerArea">
+          <select class="form-select" id="singleAnswer">
+            <option value="">请选择正确答案</option>
+          </select>
+        </div>
+        <div id="multiAnswerArea" style="display:none">
+          <div id="multiCheckboxes"></div>
+          <p style="font-size:12px;color:#94a3b8;margin-top:4px">多选题需全部选对才得分</p>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>解析（可选）</label>
+        <textarea class="form-input" id="questionExplanation" rows="2" placeholder="输入题目解析，考生提交后可查看"></textarea>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="closeModal('questionModal')">取消</button>
+        <button class="btn btn-primary" onclick="saveQuestion()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 批量导入弹窗 -->
+  <div class="modal-overlay" id="importModal" style="display:none">
+    <div class="modal" style="max-width:600px">
+      <h3>📥 批量导入题目</h3>
+      <p style="color:#64748b;font-size:14px;margin-bottom:16px">
+        上传符合模板格式的 TXT 文件，批量导入题目到当前大类。
+        <a href="/api/template/question-import.txt" download style="color:#2563eb;text-decoration:underline">下载模板</a>
+      </p>
+
+      <div class="form-group">
+        <label>选择 TXT 模板文件</label>
+        <input type="file" id="importFileInput" accept=".txt" class="form-input" style="padding:8px">
+      </div>
+
+      <div id="importPreview" style="display:none;margin-bottom:16px">
+        <div style="background:#f8fafc;border-radius:8px;padding:12px;max-height:300px;overflow-y:auto;font-size:13px;border:1px solid #e2e8f0">
+          <div id="importPreviewContent"></div>
+        </div>
+      </div>
+
+      <div id="importResult" style="display:none;margin-bottom:16px">
+        <div id="importResultContent" style="padding:12px;border-radius:8px;font-size:14px"></div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="closeModal('importModal')">关闭</button>
+        <button class="btn btn-primary" id="importConfirmBtn" onclick="confirmImport()" style="display:none">确认导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 删除确认弹窗 -->
+  <div class="modal-overlay" id="confirmModal" style="display:none">
+    <div class="modal" style="max-width:400px">
+      <h3>确认删除</h3>
+      <p id="confirmMessage" style="color:#64748b;margin-bottom:16px"></p>
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="closeModal('confirmModal')">取消</button>
+        <button class="btn btn-danger" id="confirmDeleteBtn">删除</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api';
+    let currentCategoryId = null;
+    let currentFilter = 'all';
+    let allQuestions = { single: [], multi: [], judge: [] };
+    let optionCount = 0;
+
+    document.addEventListener('DOMContentLoaded', () => {
+      checkAuth();
+      loadCategories();
+    });
+
+    function checkAuth() {
+      const token = localStorage.getItem('adminToken');
+      if (!token) { window.location.href = '/admin/login.html'; return; }
+      const adminInfo = JSON.parse(localStorage.getItem('adminInfo') || '{}');
+      document.getElementById('userInfo').textContent = `${adminInfo.username} (${adminInfo.role})`;
+    }
+
+    function logout() {
+      localStorage.removeItem('adminToken');
+      localStorage.removeItem('adminInfo');
+      window.location.href = '/admin/login.html';
+    }
+
+    function navigate(page) {
+      const paths = { 'dashboard': '/admin/dashboard.html', 'questions': '/admin/questions.html', 'exam-create': '/admin/exam-create.html', 'exams': '/admin/exams.html', 'examinees': '/admin/examinees.html', 'sessions': '/admin/sessions.html', 'records': '/admin/records.html', 'admins': '/admin/admins.html' };
+      window.location.href = paths[page] || paths.dashboard;
+    }
+
+    function getHeaders() {
+      return { 'Authorization': `Bearer ${localStorage.getItem('adminToken')}`, 'Content-Type': 'application/json' };
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      const div = document.createElement('div');
+      div.textContent = String(str);
+      return div.innerHTML;
+    }
+
+    function formatDate(dateStr) {
+      if (!dateStr) return '-';
+      return new Date(dateStr).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).style.display = 'none';
+    }
+
+    // ==================== 大类管理 ====================
+
+    async function loadCategories() {
+      try {
+        const res = await fetch(`${API_BASE}/admin/categories`, { headers: getHeaders() });
+        const result = await res.json();
+        if (!result.success) throw new Error(result.message);
+        renderCategories(result.data.categories);
+        document.getElementById('loadingState').classList.add('hidden');
+      } catch (err) {
+        document.getElementById('loadingState').classList.add('hidden');
+        document.getElementById('questionsContent').innerHTML = `<div class="alert alert-error">加载失败: ${err.message}</div>`;
+      }
+    }
+
+    function renderCategories(categories) {
+      const container = document.getElementById('categoryList');
+      if (categories.length === 0) {
+        container.innerHTML = '<div class="empty-state"><p>暂无大类，请添加</p></div>';
+        return;
+      }
+      container.innerHTML = categories.map(c => `
+        <div class="category-item ${currentCategoryId === c.id ? 'active' : ''}" onclick="selectCategory('${c.id}')">
+          <span class="cat-name">${escapeHtml(c.name)}</span>
+          <span class="cat-count">${c.questionCount.total}题</span>
+          <span class="cat-actions">
+            <button class="btn btn-danger btn-sm" onclick="event.stopPropagation();confirmDeleteCategory('${c.id}','${escapeHtml(c.name)}')">删除</button>
+          </span>
+        </div>
+      `).join('');
+    }
+
+    async function addCategory() {
+      const input = document.getElementById('newCategoryName');
+      const name = input.value.trim();
+      if (!name) { alert('请输入大类名称'); return; }
+      try {
+        const res = await fetch(`${API_BASE}/admin/categories`, {
+          method: 'POST', headers: getHeaders(),
+          body: JSON.stringify({ name })
+        });
+        const result = await res.json();
+        if (!result.success) throw new Error(result.message);
+        input.value = '';
+        await loadCategories();
+      } catch (err) {
+        alert('添加失败: ' + err.message);
+      }
+    }
+
+    function confirmDeleteCategory(id, name) {
+      document.getElementById('confirmMessage').textContent = `确定要删除大类「${name}」吗？该操作不可恢复，大类下的所有题目将被删除。`;
+      document.getElementById('confirmModal').style.display = 'flex';
+      document.getElementById('confirmDeleteBtn').onclick = async () => {
+        try {
+          const res = await fetch(`${API_BASE}/admin/categories/${id}`, { method: 'DELETE', headers: getHeaders() });
+          const result = await res.json();
+          if (!result.success) throw new Error(result.message);
+          closeModal('confirmModal');
+          if (currentCategoryId === id) {
+            currentCategoryId = null;
+            document.getElementById('selectedCategoryTitle').textContent = '请选择一个大类';
+            document.getElementById('questionActions').style.display = 'none';
+            document.getElementById('questionFilter').style.display = 'none';
+            document.getElementById('questionList').innerHTML = '<div class="empty-state"><div class="empty-icon">📖</div><p>请从左侧选择一个题库大类</p></div>';
+          }
+          await loadCategories();
+        } catch (err) {
+          alert('删除失败: ' + err.message);
+        }
+      };
+    }
+
+    // ==================== 题目管理 ====================
+
+    async function selectCategory(categoryId) {
+      currentCategoryId = categoryId;
+      document.querySelectorAll('.category-item').forEach(el => el.classList.remove('active'));
+      document.querySelector(`.category-item[onclick*="'${categoryId}'"]`)?.classList.add('active');
+      document.getElementById('questionActions').style.display = 'flex';
+      document.getElementById('questionFilter').style.display = 'flex';
+      currentFilter = 'all';
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('active', b.dataset.type === 'all'));
+      await loadQuestions(categoryId);
+    }
+
+    async function loadQuestions(categoryId) {
+      try {
+        const res = await fetch(`${API_BASE}/admin/categories/${categoryId}/questions`, { headers: getHeaders() });
+        const result = await res.json();
+        if (!result.success) throw new Error(result.message);
+        allQuestions = result.data.questions;
+        const catName = document.querySelector(`.category-item[onclick*="'${categoryId}'"] .cat-name`)?.textContent || '题目列表';
+        document.getElementById('selectedCategoryTitle').textContent = `📖 ${catName}`;
+        renderQuestions(currentFilter);
+      } catch (err) {
+        document.getElementById('questionList').innerHTML = `<div class="alert alert-error">加载失败: ${err.message}</div>`;
+      }
+    }
+
+    function filterQuestions(type) {
+      currentFilter = type;
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('active', b.dataset.type === type));
+      renderQuestions(type);
+    }
+
+    function renderQuestions(type) {
+      const container = document.getElementById('questionList');
+      let questions = [];
+      if (type === 'all') {
+        questions = [...(allQuestions.single || []), ...(allQuestions.multi || []), ...(allQuestions.judge || [])];
+      } else {
+        questions = allQuestions[type] || [];
+      }
+
+      if (questions.length === 0) {
+        container.innerHTML = '<div class="empty-state"><div class="empty-icon">📝</div><p>暂无题目，点击右上角添加</p></div>';
+        return;
+      }
+
+      container.innerHTML = questions.map(q => {
+        const typeLabel = { single: '单选题', multi: '多选题', judge: '判断题' }[q.type] || q.type;
+        const typeClass = { single: 'q-type-single', multi: 'q-type-multi', judge: 'q-type-judge' }[q.type] || '';
+        const answerDisplay = Array.isArray(q.answer) ? q.answer.join(', ') : String(q.answer);
+
+        let optionsHtml = '';
+        if (q.options && Array.isArray(q.options)) {
+          optionsHtml = `<div class="q-options">${q.options.map((o, i) => {
+            const label = String.fromCharCode(65 + i);
+            return `<span class="q-option"><strong>${label}.</strong> ${escapeHtml(o)}</span>`;
+          }).join('')}</div>`;
+        }
+
+        return `
+          <div class="question-item">
+            <div class="q-header">
+              <div>
+                <span class="q-type ${typeClass}">${typeLabel}</span>
+                <span style="font-size:12px;color:#94a3b8;margin-left:8px">${q.id}</span>
+              </div>
+            </div>
+            <div class="q-content">${escapeHtml(q.content)}</div>
+            ${optionsHtml}
+            <div class="q-answer">✅ 答案: ${escapeHtml(answerDisplay)}</div>
+            ${q.explanation ? `<div class="q-explanation">💡 ${escapeHtml(q.explanation)}</div>` : ''}
+            <div class="q-actions">
+              <button class="btn btn-outline btn-sm" onclick="editQuestion('${q.id}')">编辑</button>
+              <button class="btn btn-danger btn-sm" onclick="confirmDeleteQuestion('${q.id}')">删除</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ==================== 添加/编辑题目 ====================
+
+    function showAddQuestionModal() {
+      if (!currentCategoryId) { alert('请先选择一个大类'); return; }
+      document.getElementById('modalTitle').textContent = '添加题目';
+      document.getElementById('editQuestionId').value = '';
+      resetQuestionForm();
+      document.getElementById('questionModal').style.display = 'flex';
+    }
+
+    function resetQuestionForm() {
+      document.getElementById('questionType').value = 'single';
+      document.getElementById('questionContent').value = '';
+      document.getElementById('questionExplanation').value = '';
+      document.getElementById('optionsList').innerHTML = '';
+      optionCount = 0;
+      // 默认添加4个选项
+      for (let i = 0; i < 4; i++) addOption();
+      document.querySelectorAll('input[name="judgeAnswer"]').forEach(r => r.checked = false);
+      onTypeChange();
+    }
+
+    function onTypeChange() {
+      const type = document.getElementById('questionType').value;
+      const isJudge = type === 'judge';
+      document.getElementById('optionsArea').style.display = isJudge ? 'none' : 'block';
+      document.getElementById('judgeArea').style.display = isJudge ? 'block' : 'none';
+      document.getElementById('answerArea').style.display = isJudge ? 'none' : 'block';
+      document.getElementById('multiAnswerArea').style.display = type === 'multi' ? 'block' : 'none';
+      updateAnswerOptions();
+    }
+
+    function addOption() {
+      const container = document.getElementById('optionsList');
+      const idx = optionCount++;
+      const div = document.createElement('div');
+      div.className = 'option-row';
+      div.id = `option_${idx}`;
+      div.innerHTML = `
+        <span style="font-weight:600;color:#64748b;width:24px">${String.fromCharCode(65 + idx)}.</span>
+        <input type="text" class="form-input" id="opt_${idx}" placeholder="选项内容">
+        <span class="remove-opt" onclick="removeOption(${idx})" ${idx < 2 ? 'style="visibility:hidden"' : ''}>&times;</span>
+      `;
+      container.appendChild(div);
+      updateAnswerOptions();
+    }
+
+    function removeOption(idx) {
+      const el = document.getElementById(`option_${idx}`);
+      if (el) el.remove();
+      updateAnswerOptions();
+    }
+
+    function updateAnswerOptions() {
+      // 更新单选题下拉
+      const select = document.getElementById('singleAnswer');
+      const options = document.querySelectorAll('#optionsList input');
+      select.innerHTML = '<option value="">请选择正确答案</option>';
+      options.forEach((input, i) => {
+        const label = String.fromCharCode(65 + i);
+        select.innerHTML += `<option value="${label}">${label}. ${escapeHtml(input.value || '(空)')}</option>`;
+      });
+
+      // 更新多选题复选框
+      const multiContainer = document.getElementById('multiCheckboxes');
+      multiContainer.innerHTML = '';
+      options.forEach((input, i) => {
+        const label = String.fromCharCode(65 + i);
+        const div = document.createElement('div');
+        div.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:6px';
+        div.innerHTML = `
+          <input type="checkbox" value="${label}" id="multi_${i}" style="width:18px;height:18px;accent-color:#2563eb">
+          <label for="multi_${i}" style="font-size:14px">${label}. ${escapeHtml(input.value || '(空)')}</label>
+        `;
+        multiContainer.appendChild(div);
+      });
+    }
+
+    async function saveQuestion() {
+      const type = document.getElementById('questionType').value;
+      const content = document.getElementById('questionContent').value.trim();
+      const explanation = document.getElementById('questionExplanation').value.trim();
+      const editId = document.getElementById('editQuestionId').value;
+
+      if (!content) { alert('请输入题目内容'); return; }
+
+      let options = [];
+      let answer;
+
+      if (type === 'judge') {
+        const selected = document.querySelector('input[name="judgeAnswer"]:checked');
+        if (!selected) { alert('请选择正确答案'); return; }
+        answer = selected.value;
+        options = ['正确', '错误'];
+      } else {
+        const inputs = document.querySelectorAll('#optionsList input');
+        options = [];
+        let hasEmpty = false;
+        inputs.forEach(input => {
+          const val = input.value.trim();
+          if (!val) hasEmpty = true;
+          options.push(val);
+        });
+        if (hasEmpty) { alert('请填写所有选项内容'); return; }
+        if (options.length < 2) { alert('至少需要2个选项'); return; }
+
+        if (type === 'single') {
+          const sel = document.getElementById('singleAnswer').value;
+          if (!sel) { alert('请选择正确答案'); return; }
+          answer = sel;
+        } else {
+          const checked = document.querySelectorAll('#multiCheckboxes input:checked');
+          if (checked.length === 0) { alert('请选择至少一个正确答案'); return; }
+          answer = Array.from(checked).map(c => c.value);
+        }
+      }
+
+      const body = { type, content, options, answer, explanation };
+
+      try {
+        let res;
+        if (editId) {
+          // 编辑：需要先找到题目所在大类
+          res = await fetch(`${API_BASE}/admin/categories/${currentCategoryId}/questions/${editId}`, {
+            method: 'PUT', headers: getHeaders(), body: JSON.stringify(body)
+          });
+        } else {
+          res = await fetch(`${API_BASE}/admin/categories/${currentCategoryId}/questions`, {
+            method: 'POST', headers: getHeaders(), body: JSON.stringify(body)
+          });
+        }
+        const result = await res.json();
+        if (!result.success) throw new Error(result.message);
+        closeModal('questionModal');
+        await loadQuestions(currentCategoryId);
+        // 刷新大类列表（更新题目计数）
+        await loadCategories();
+      } catch (err) {
+        alert('保存失败: ' + err.message);
+      }
+    }
+
+    async function editQuestion(questionId) {
+      // 从 allQuestions 中找到题目
+      let question = null;
+      for (const type of ['single', 'multi', 'judge']) {
+        question = (allQuestions[type] || []).find(q => q.id === questionId);
+        if (question) break;
+      }
+      if (!question) { alert('题目不存在'); return; }
+
+      document.getElementById('modalTitle').textContent = '编辑题目';
+      document.getElementById('editQuestionId').value = questionId;
+      document.getElementById('questionType').value = question.type;
+      document.getElementById('questionContent').value = question.content;
+      document.getElementById('questionExplanation').value = question.explanation || '';
+
+      // 清空并重建选项
+      document.getElementById('optionsList').innerHTML = '';
+      optionCount = 0;
+
+      if (question.type === 'judge') {
+        document.querySelectorAll('input[name="judgeAnswer"]').forEach(r => {
+          r.checked = String(r.value) === String(question.answer);
+        });
+        // 添加两个占位选项
+        for (let i = 0; i < 2; i++) addOption();
+      } else {
+        (question.options || []).forEach((opt, i) => {
+          const container = document.getElementById('optionsList');
+          const idx = optionCount++;
+          const div = document.createElement('div');
+          div.className = 'option-row';
+          div.id = `option_${idx}`;
+          div.innerHTML = `
+            <span style="font-weight:600;color:#64748b;width:24px">${String.fromCharCode(65 + i)}.</span>
+            <input type="text" class="form-input" id="opt_${idx}" value="${escapeHtml(opt)}" placeholder="选项内容">
+            <span class="remove-opt" onclick="removeOption(${idx})" ${i < 2 ? 'style="visibility:hidden"' : ''}>&times;</span>
+          `;
+          container.appendChild(div);
+        });
+      }
+
+      onTypeChange();
+
+      // 设置答案
+      if (question.type === 'single') {
+        document.getElementById('singleAnswer').value = String(question.answer);
+      } else if (question.type === 'multi') {
+        const ans = Array.isArray(question.answer) ? question.answer : [];
+        setTimeout(() => {
+          ans.forEach(a => {
+            const cb = document.querySelector(`#multiCheckboxes input[value="${a}"]`);
+            if (cb) cb.checked = true;
+          });
+        }, 100);
+      }
+
+      document.getElementById('questionModal').style.display = 'flex';
+    }
+
+    function confirmDeleteQuestion(questionId) {
+      document.getElementById('confirmMessage').textContent = '确定要删除这道题目吗？该操作不可恢复。';
+      document.getElementById('confirmModal').style.display = 'flex';
+      document.getElementById('confirmDeleteBtn').onclick = async () => {
+        try {
+          const res = await fetch(`${API_BASE}/admin/categories/${currentCategoryId}/questions/${questionId}`, {
+            method: 'DELETE', headers: getHeaders()
+          });
+          const result = await res.json();
+          if (!result.success) throw new Error(result.message);
+          closeModal('confirmModal');
+          await loadQuestions(currentCategoryId);
+          await loadCategories();
+        } catch (err) {
+          alert('删除失败: ' + err.message);
+        }
+      };
+    }
+
+    // ==================== 批量导入 ====================
+
+    let parsedImportQuestions = [];
+
+    function showImportModal() {
+      if (!currentCategoryId) { alert('请先选择一个大类'); return; }
+      document.getElementById('importFileInput').value = '';
+      document.getElementById('importPreview').style.display = 'none';
+      document.getElementById('importResult').style.display = 'none';
+      document.getElementById('importConfirmBtn').style.display = 'none';
+      parsedImportQuestions = [];
+      document.getElementById('importModal').style.display = 'flex';
+    }
+
+    document.getElementById('importFileInput').addEventListener('change', function(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(ev) {
+        const content = ev.target.result;
+        const blocks = content.split(/\n\s*\n/);
+        const questions = [];
+        const errors = [];
+
+        for (let bi = 0; bi < blocks.length; bi++) {
+          const block = blocks[bi].trim();
+          if (!block) continue;
+
+          const lines = block.split('\n').map(l => l.trim());
+          const question = {};
+
+          for (const line of lines) {
+            if (line.startsWith('【题型】')) {
+              question.type = line.replace('【题型】', '').trim();
+            } else if (line.startsWith('【内容】')) {
+              question.content = line.replace('【内容】', '').trim();
+            } else if (line.startsWith('【选项】')) {
+              const optStr = line.replace('【选项】', '').trim();
+              question.options = optStr.split('|').map(o => o.trim()).filter(o => o);
+            } else if (line.startsWith('【答案】')) {
+              const ansStr = line.replace('【答案】', '').trim();
+              question.answer = ansStr.includes(',') ? ansStr.split(',').map(a => a.trim()) : ansStr;
+            } else if (line.startsWith('【解析】')) {
+              question.explanation = line.replace('【解析】', '').trim();
+            }
+          }
+
+          if (!question.type || !question.content) {
+            errors.push(`第 ${bi + 1} 题: 缺少题型或内容`);
+            continue;
+          }
+          if (!['single', 'multi', 'judge'].includes(question.type)) {
+            errors.push(`第 ${bi + 1} 题: 无效题型`);
+            continue;
+          }
+          if (question.type === 'judge') {
+            question.options = ['正确', '错误'];
+          }
+          if (!question.options || question.options.length < 2) {
+            errors.push(`第 ${bi + 1} 题: 选项不足`);
+            continue;
+          }
+          if (question.answer === undefined || question.answer === null) {
+            errors.push(`第 ${bi + 1} 题: 缺少答案`);
+            continue;
+          }
+          if (!question.explanation) question.explanation = '';
+
+          questions.push(question);
+        }
+
+        parsedImportQuestions = questions;
+
+        // 显示预览
+        const previewDiv = document.getElementById('importPreview');
+        const previewContent = document.getElementById('importPreviewContent');
+        const confirmBtn = document.getElementById('importConfirmBtn');
+
+        if (questions.length === 0) {
+          previewDiv.style.display = 'block';
+          previewContent.innerHTML = `<div style="color:#dc2626">未解析到有效题目${errors.length > 0 ? ':<br>' + errors.join('<br>') : ''}</div>`;
+          confirmBtn.style.display = 'none';
+          return;
+        }
+
+        let html = `<div style="font-weight:600;margin-bottom:8px;color:#1e293b">解析到 ${questions.length} 道题目：</div>`;
+        questions.forEach((q, i) => {
+          const typeLabel = { single: '单选题', multi: '多选题', judge: '判断题' }[q.type] || q.type;
+          const ansDisplay = Array.isArray(q.answer) ? q.answer.join(', ') : q.answer;
+          html += `<div style="padding:6px 0;border-bottom:1px solid #e2e8f0;line-height:1.6">
+            <strong>${i + 1}.</strong> [${typeLabel}] ${escapeHtml(q.content)}
+            <div style="color:#64748b;font-size:12px;margin-left:16px">
+              答案: ${escapeHtml(ansDisplay)}${q.explanation ? ' | 解析: ' + escapeHtml(q.explanation) : ''}
+            </div>
+          </div>`;
+        });
+
+        if (errors.length > 0) {
+          html += `<div style="color:#dc2626;margin-top:8px;font-size:12px">跳过 ${errors.length} 道格式错误的题目</div>`;
+        }
+
+        previewContent.innerHTML = html;
+        previewDiv.style.display = 'block';
+        confirmBtn.style.display = 'inline-flex';
+        document.getElementById('importResult').style.display = 'none';
+      };
+      reader.readAsText(file);
+    });
+
+    async function confirmImport() {
+      if (parsedImportQuestions.length === 0) return;
+
+      const confirmBtn = document.getElementById('importConfirmBtn');
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = '导入中...';
+
+      try {
+        // 将解析后的题目通过 API 发送到后端
+        const res = await fetch(`${API_BASE}/admin/categories/${currentCategoryId}/questions/import`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${localStorage.getItem('adminToken')}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ questions: parsedImportQuestions })
+        });
+        const result = await res.json();
+
+        const resultDiv = document.getElementById('importResult');
+        const resultContent = document.getElementById('importResultContent');
+        resultDiv.style.display = 'block';
+
+        if (result.success) {
+          resultContent.style.background = '#dcfce7';
+          resultContent.style.color = '#15803d';
+          resultContent.innerHTML = `✅ ${result.message}`;
+          document.getElementById('importConfirmBtn').style.display = 'none';
+          document.getElementById('importPreview').style.display = 'none';
+          // 刷新题目列表
+          await loadQuestions(currentCategoryId);
+          await loadCategories();
+        } else {
+          resultContent.style.background = '#fef2f2';
+          resultContent.style.color = '#dc2626';
+          resultContent.innerHTML = `❌ 导入失败: ${result.message}`;
+        }
+      } catch (err) {
+        const resultDiv = document.getElementById('importResult');
+        const resultContent = document.getElementById('importResultContent');
+        resultDiv.style.display = 'block';
+        resultContent.style.background = '#fef2f2';
+        resultContent.style.color = '#dc2626';
+        resultContent.innerHTML = `❌ 导入失败: ${err.message}`;
+      } finally {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = '确认导入';
+      }
+    }
+
+    // 点击弹窗外部关闭
+    document.querySelectorAll('.modal-overlay').forEach(el => {
+      el.addEventListener('click', (e) => {
+        if (e.target === el) el.style.display = 'none';
+      });
+    });
+  </script>
+</body>
+</html>

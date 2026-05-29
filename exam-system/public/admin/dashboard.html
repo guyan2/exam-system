@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>管理后台 - 在线考试系统</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="header">
+    <div class="header-content">
+      <h1>📊 管理后台</h1>
+      <div>
+        <span class="user-info" id="userInfo"></span>
+        <button class="logout-btn" onclick="logout()" style="margin-left:12px">退出登录</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dashboard-layout">
+    <!-- 侧边栏 -->
+    <div class="sidebar">
+      <div class="nav-item active" onclick="navigate('dashboard')">📊 概览</div>
+      <div class="nav-item" onclick="navigate('questions')">📚 题库管理</div>
+      <div class="nav-item" onclick="navigate('exam-create')">📝 组卷管理</div>
+      <div class="nav-item" onclick="navigate('exams')">📋 试卷列表</div>
+      <div class="nav-item" onclick="navigate('examinees')">👤 考试人管理</div>
+      <div class="nav-item" onclick="navigate('sessions')">🔐 会话管理</div>
+      <div class="nav-item" onclick="navigate('records')">📈 考试记录</div>
+      <div class="nav-item" onclick="navigate('admins')">👥 管理员管理</div>
+    </div>
+
+    <!-- 主内容 -->
+    <div class="dashboard-content">
+      <div id="loadingState" class="loading">
+        <div class="loading-spinner"></div>
+        <p class="mt-16">加载中...</p>
+      </div>
+
+      <div id="dashboardContent">
+        <div class="stats-grid" id="statsGrid"></div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>📋 试卷概览</h2>
+          </div>
+          <div id="examOverview"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>📚 题库概览</h2>
+          </div>
+          <div id="questionOverview"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api';
+
+    document.addEventListener('DOMContentLoaded', () => {
+      checkAuth();
+      loadDashboard();
+    });
+
+    function checkAuth() {
+      const token = localStorage.getItem('adminToken');
+      if (!token) {
+        window.location.href = '/admin/login.html';
+        return;
+      }
+      const adminInfo = JSON.parse(localStorage.getItem('adminInfo') || '{}');
+      document.getElementById('userInfo').textContent = `${adminInfo.username} (${adminInfo.role})`;
+    }
+
+    function logout() {
+      localStorage.removeItem('adminToken');
+      localStorage.removeItem('adminInfo');
+      window.location.href = '/admin/login.html';
+    }
+
+    function navigate(page) {
+      const paths = { 'dashboard': '/admin/dashboard.html', 'questions': '/admin/questions.html', 'exam-create': '/admin/exam-create.html', 'exams': '/admin/exams.html', 'examinees': '/admin/examinees.html', 'sessions': '/admin/sessions.html', 'records': '/admin/records.html', 'admins': '/admin/admins.html' };
+      window.location.href = paths[page] || paths.dashboard;
+    }
+
+    async function loadDashboard() {
+      try {
+        const token = localStorage.getItem('adminToken');
+        const headers = { 'Authorization': `Bearer ${token}` };
+
+        // 并行加载数据
+        const [categoriesRes, examsRes, recordsRes] = await Promise.all([
+          fetch(`${API_BASE}/admin/categories`, { headers }),
+          fetch(`${API_BASE}/admin/exams`, { headers }),
+          fetch(`${API_BASE}/admin/records`, { headers })
+        ]);
+
+        const categories = await categoriesRes.json();
+        const exams = await examsRes.json();
+        const records = await recordsRes.json();
+
+        document.getElementById('loadingState').classList.add('hidden');
+
+        renderStats(categories, exams, records);
+        renderExamOverview(exams);
+        renderQuestionOverview(categories);
+
+      } catch (err) {
+        document.getElementById('loadingState').classList.add('hidden');
+        document.getElementById('dashboardContent').innerHTML = `
+          <div class="alert alert-error">加载失败: ${err.message}</div>
+        `;
+      }
+    }
+
+    function renderStats(categories, exams, records) {
+      const catData = categories.data?.categories || [];
+      const examData = exams.data?.exams || [];
+      const recordData = records.data?.records || [];
+
+      const totalQuestions = catData.reduce((sum, c) => sum + (c.questionCount?.total || 0), 0);
+      const totalStudents = new Set(recordData.map(r => r.name)).size;
+      const avgScore = recordData.length > 0
+        ? Math.round(recordData.reduce((sum, r) => sum + (r.score || 0), 0) / recordData.length)
+        : 0;
+
+      document.getElementById('statsGrid').innerHTML = `
+        <div class="stat-card">
+          <div class="stat-number">${catData.length}</div>
+          <div class="stat-label">题库大类</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-number">${totalQuestions}</div>
+          <div class="stat-label">总题目数</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-number">${examData.length}</div>
+          <div class="stat-label">试卷数量</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-number">${totalStudents}</div>
+          <div class="stat-label">考生人数</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-number">${recordData.length}</div>
+          <div class="stat-label">考试次数</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-number">${avgScore}</div>
+          <div class="stat-label">平均分</div>
+        </div>
+      `;
+    }
+
+    function renderExamOverview(exams) {
+      const examData = exams.data?.exams || [];
+      const container = document.getElementById('examOverview');
+
+      if (examData.length === 0) {
+        container.innerHTML = '<div class="empty-state"><p>暂无试卷</p></div>';
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>试卷名称</th>
+                <th>状态</th>
+                <th>时限(分钟)</th>
+                <th>创建时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${examData.map(e => `
+                <tr>
+                  <td><strong>${escapeHtml(e.title)}</strong></td>
+                  <td><span class="badge ${e.status === 'active' ? 'badge-success' : 'badge-warning'}">${e.status === 'active' ? '已激活' : '已禁用'}</span></td>
+                  <td>${e.timeLimit}</td>
+                  <td style="font-size:13px;color:#64748b">${formatDate(e.createdAt)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function renderQuestionOverview(categories) {
+      const catData = categories.data?.categories || [];
+      const container = document.getElementById('questionOverview');
+
+      if (catData.length === 0) {
+        container.innerHTML = '<div class="empty-state"><p>暂无题库数据</p></div>';
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>大类名称</th>
+                <th>单选题</th>
+                <th>多选题</th>
+                <th>判断题</th>
+                <th>总计</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${catData.map(c => `
+                <tr>
+                  <td><strong>${escapeHtml(c.name)}</strong></td>
+                  <td>${c.questionCount?.single || 0}</td>
+                  <td>${c.questionCount?.multi || 0}</td>
+                  <td>${c.questionCount?.judge || 0}</td>
+                  <td><strong>${c.questionCount?.total || 0}</strong></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function formatDate(dateStr) {
+      if (!dateStr) return '-';
+      const d = new Date(dateStr);
+      return d.toLocaleString('zh-CN', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit'
+      });
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      const div = document.createElement('div');
+      div.textContent = String(str);
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>

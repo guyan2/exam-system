@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>管理员管理 - 在线考试系统</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .admin-card { display: flex; justify-content: space-between; align-items: center; padding: 16px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 8px; transition: all 0.2s; }
+    .admin-card:hover { border-color: #2563eb; }
+    .admin-card .admin-info { flex: 1; }
+    .admin-card .admin-info .admin-name { font-weight: 600; font-size: 15px; }
+    .admin-card .admin-info .admin-meta { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+    .admin-card .admin-actions { display: flex; gap: 6px; }
+    .role-badge { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: 500; }
+    .role-super { background: #fef3c7; color: #b45309; }
+    .role-admin { background: #dbeafe; color: #1d4ed8; }
+    .add-admin-form { background: #f8fafc; border-radius: 8px; padding: 20px; margin-bottom: 20px; border: 1px solid #e2e8f0; }
+    .add-admin-form .form-row { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 12px; align-items: end; }
+    .current-user-badge { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; display: flex; align-items: center; gap: 12px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-content">
+      <h1>👥 管理员管理</h1>
+      <div>
+        <span class="user-info" id="userInfo"></span>
+        <button class="logout-btn" onclick="logout()" style="margin-left:12px">退出登录</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dashboard-layout">
+    <div class="sidebar">
+      <div class="nav-item" onclick="navigate('dashboard')">📊 概览</div>
+      <div class="nav-item" onclick="navigate('questions')">📚 题库管理</div>
+      <div class="nav-item" onclick="navigate('exam-create')">📝 组卷管理</div>
+      <div class="nav-item" onclick="navigate('exams')">📋 试卷列表</div>
+      <div class="nav-item" onclick="navigate('examinees')">👤 考试人管理</div>
+      <div class="nav-item" onclick="navigate('sessions')">🔐 会话管理</div>
+      <div class="nav-item" onclick="navigate('records')">📈 考试记录</div>
+      <div class="nav-item active" onclick="navigate('admins')">👥 管理员管理</div>
+    </div>
+
+    <div class="dashboard-content">
+      <div id="loadingState" class="loading">
+        <div class="loading-spinner"></div>
+        <p class="mt-16">加载中...</p>
+      </div>
+
+      <div id="adminsContent">
+        <!-- 当前管理员信息 -->
+        <div class="card">
+          <div class="card-header">
+            <h2>👤 当前登录</h2>
+          </div>
+          <div id="currentAdminInfo"></div>
+        </div>
+
+        <!-- 添加管理员（仅 super 可见） -->
+        <div class="card" id="addAdminCard" style="display:none">
+          <div class="card-header">
+            <h2>➕ 添加管理员</h2>
+          </div>
+          <div class="add-admin-form">
+            <div class="form-row">
+              <div class="form-group" style="margin-bottom:0">
+                <label>用户名</label>
+                <input type="text" class="form-input" id="newAdminUsername" placeholder="登录用户名">
+              </div>
+              <div class="form-group" style="margin-bottom:0">
+                <label>密码</label>
+                <input type="password" class="form-input" id="newAdminPassword" placeholder="登录密码">
+              </div>
+              <div class="form-group" style="margin-bottom:0">
+                <label>角色</label>
+                <select class="form-select" id="newAdminRole">
+                  <option value="admin">管理员</option>
+                  <option value="super">超级管理员</option>
+                </select>
+              </div>
+              <button class="btn btn-primary" onclick="addAdmin()" style="padding:10px 24px">添加</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 管理员列表 -->
+        <div class="card">
+          <div class="card-header">
+            <h2>📋 管理员列表</h2>
+            <span id="adminCount" style="font-size:13px;color:#94a3b8"></span>
+          </div>
+          <div id="adminList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api';
+    let currentAdmin = null;
+
+    document.addEventListener('DOMContentLoaded', () => {
+      checkAuth();
+      loadAdmins();
+    });
+
+    function checkAuth() {
+      const token = localStorage.getItem('adminToken');
+      if (!token) { window.location.href = '/admin/login.html'; return; }
+      currentAdmin = JSON.parse(localStorage.getItem('adminInfo') || '{}');
+      document.getElementById('userInfo').textContent = `${currentAdmin.username} (${currentAdmin.role})`;
+    }
+
+    function logout() {
+      localStorage.removeItem('adminToken');
+      localStorage.removeItem('adminInfo');
+      window.location.href = '/admin/login.html';
+    }
+
+    function navigate(page) {
+      const paths = { 'dashboard': '/admin/dashboard.html', 'questions': '/admin/questions.html', 'exam-create': '/admin/exam-create.html', 'exams': '/admin/exams.html', 'examinees': '/admin/examinees.html', 'sessions': '/admin/sessions.html', 'records': '/admin/records.html', 'admins': '/admin/admins.html' };
+      window.location.href = paths[page] || paths.dashboard;
+    }
+
+    function getHeaders() {
+      return { 'Authorization': `Bearer ${localStorage.getItem('adminToken')}`, 'Content-Type': 'application/json' };
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      const div = document.createElement('div');
+      div.textContent = String(str);
+      return div.innerHTML;
+    }
+
+    function formatDate(dateStr) {
+      if (!dateStr) return '-';
+      return new Date(dateStr).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+
+    async function loadAdmins() {
+      try {
+        const res = await fetch(`${API_BASE}/admin/admins`, { headers: getHeaders() });
+        const result = await res.json();
+        if (!result.success) throw new Error(result.message);
+
+        const admins = result.data.admins || [];
+        document.getElementById('loadingState').classList.add('hidden');
+
+        // 显示当前管理员信息
+        renderCurrentAdmin();
+
+        // 如果是 super 角色，显示添加表单
+        if (currentAdmin.role === 'super') {
+          document.getElementById('addAdminCard').style.display = 'block';
+        }
+
+        renderAdmins(admins);
+      } catch (err) {
+        document.getElementById('loadingState').classList.add('hidden');
+        document.getElementById('adminsContent').innerHTML = `<div class="alert alert-error">加载失败: ${err.message}</div>`;
+      }
+    }
+
+    function renderCurrentAdmin() {
+      document.getElementById('currentAdminInfo').innerHTML = `
+        <div class="current-user-badge">
+          <span style="font-size:24px">👤</span>
+          <div>
+            <div style="font-weight:600">${escapeHtml(currentAdmin.username)}</div>
+            <div style="font-size:13px;color:#64748b">
+              <span class="role-badge ${currentAdmin.role === 'super' ? 'role-super' : 'role-admin'}">${currentAdmin.role === 'super' ? '超级管理员' : '管理员'}</span>
+              ${currentAdmin.role === 'super' ? ' — 拥有全部管理权限，包括添加/删除管理员' : ' — 可管理题库、试卷和查看记录'}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAdmins(admins) {
+      const container = document.getElementById('adminList');
+      document.getElementById('adminCount').textContent = `共 ${admins.length} 人`;
+
+      if (admins.length === 0) {
+        container.innerHTML = '<div class="empty-state"><p>暂无管理员</p></div>';
+        return;
+      }
+
+      container.innerHTML = admins.map(a => {
+        const isSelf = a.id === currentAdmin.id;
+        const isSuper = currentAdmin.role === 'super';
+        const canDelete = isSuper && !isSelf;
+
+        return `
+          <div class="admin-card">
+            <div class="admin-info">
+              <div class="admin-name">
+                ${escapeHtml(a.username)}
+                ${isSelf ? '<span style="font-size:12px;color:#2563eb;margin-left:8px">(当前登录)</span>' : ''}
+              </div>
+              <div class="admin-meta">
+                <span class="role-badge ${a.role === 'super' ? 'role-super' : 'role-admin'}">${a.role === 'super' ? '超级管理员' : '管理员'}</span>
+                <span style="margin-left:12px">创建于 ${formatDate(a.createdAt)}</span>
+              </div>
+            </div>
+            <div class="admin-actions">
+              ${canDelete ? `<button class="btn btn-danger btn-sm" onclick="deleteAdmin('${a.id}','${escapeHtml(a.username)}')">删除</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function addAdmin() {
+      const username = document.getElementById('newAdminUsername').value.trim();
+      const password = document.getElementById('newAdminPassword').value.trim();
+      const role = document.getElementById('newAdminRole').value;
+
+      if (!username || !password) {
+        alert('请填写用户名和密码');
+        return;
+      }
+      if (password.length < 6) {
+        alert('密码长度不能少于6位');
+        return;
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/admin/admins`, {
+          method: 'POST', headers: getHeaders(),
+          body: JSON.stringify({ username, password, role })
+        });
+        const result = await res.json();
+        if (!result.success) throw new Error(result.message);
+
+        alert('✅ 管理员添加成功！');
+        document.getElementById('newAdminUsername').value = '';
+        document.getElementById('newAdminPassword').value = '';
+        document.getElementById('newAdminRole').value = 'admin';
+        await loadAdmins();
+      } catch (err) {
+        alert('添加失败: ' + err.message);
+      }
+    }
+
+    async function deleteAdmin(adminId, username) {
+      if (!confirm(`确定要删除管理员「${username}」吗？该操作不可恢复。`)) return;
+      try {
+        const res = await fetch(`${API_BASE}/admin/admins/${adminId}`, {
+          method: 'DELETE', headers: getHeaders()
+        });
+        const result = await res.json();
+        if (!result.success) throw new Error(result.message);
+        alert('✅ 管理员已删除');
+        await loadAdmins();
+      } catch (err) {
+        alert('删除失败: ' + err.message);
+      }
+    }
+  </script>
+</body>
+</html>

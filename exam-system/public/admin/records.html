@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>考试记录 - 在线考试系统</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .filter-bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 20px; padding: 16px; background: #f8fafc; border-radius: 8px; }
+    .filter-bar .filter-group { display: flex; flex-direction: column; gap: 4px; }
+    .filter-bar .filter-group label { font-size: 12px; color: #64748b; font-weight: 500; }
+    .filter-bar .filter-group input, .filter-bar .filter-group select { padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; outline: none; }
+    .filter-bar .filter-group input:focus, .filter-bar .filter-group select:focus { border-color: #2563eb; }
+    .record-item { padding: 16px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 8px; transition: all 0.2s; cursor: pointer; }
+    .record-item:hover { border-color: #2563eb; box-shadow: 0 2px 8px rgba(37,99,235,0.1); }
+    .record-item .record-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .record-item .record-name { font-weight: 600; font-size: 15px; }
+    .record-item .record-exam { font-size: 13px; color: #64748b; }
+    .record-item .record-score { font-size: 20px; font-weight: 700; }
+    .record-item .record-meta { font-size: 12px; color: #94a3b8; display: flex; gap: 16px; flex-wrap: wrap; }
+    .score-high { color: #16a34a; }
+    .score-medium { color: #f59e0b; }
+    .score-low { color: #dc2626; }
+    .detail-section { margin-bottom: 20px; }
+    .detail-section h4 { font-size: 14px; font-weight: 600; color: #1e293b; margin-bottom: 8px; padding-bottom: 4px; border-bottom: 1px solid #e2e8f0; }
+    .wrong-q-item { padding: 12px; background: #fef2f2; border-radius: 8px; margin-bottom: 8px; border-left: 3px solid #dc2626; }
+    .wrong-q-item .q-text { font-size: 14px; margin-bottom: 6px; }
+    .wrong-q-item .q-answer { font-size: 13px; }
+    .wrong-q-item .q-answer .user-ans { color: #dc2626; text-decoration: line-through; }
+    .wrong-q-item .q-answer .correct-ans { color: #16a34a; font-weight: 600; }
+    .wrong-q-item .q-explanation { margin-top: 6px; padding: 6px 10px; background: #f8fafc; border-radius: 4px; font-size: 13px; color: #475569; border-left: 3px solid #2563eb; }
+    .stats-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stats-summary .stat-box { background: #f8fafc; padding: 14px; border-radius: 8px; text-align: center; }
+    .stats-summary .stat-box .num { font-size: 24px; font-weight: 700; color: #2563eb; }
+    .stats-summary .stat-box .label { font-size: 12px; color: #64748b; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-content">
+      <h1>📈 考试记录</h1>
+      <div>
+        <span class="user-info" id="userInfo"></span>
+        <button class="logout-btn" onclick="logout()" style="margin-left:12px">退出登录</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dashboard-layout">
+    <div class="sidebar">
+      <div class="nav-item" onclick="navigate('dashboard')">📊 概览</div>
+      <div class="nav-item" onclick="navigate('questions')">📚 题库管理</div>
+      <div class="nav-item" onclick="navigate('exam-create')">📝 组卷管理</div>
+      <div class="nav-item" onclick="navigate('exams')">📋 试卷列表</div>
+      <div class="nav-item" onclick="navigate('examinees')">👤 考试人管理</div>
+      <div class="nav-item" onclick="navigate('sessions')">🔐 会话管理</div>
+      <div class="nav-item active" onclick="navigate('records')">📈 考试记录</div>
+      <div class="nav-item" onclick="navigate('admins')">👥 管理员管理</div>
+    </div>
+
+    <div class="dashboard-content">
+      <div id="loadingState" class="loading">
+        <div class="loading-spinner"></div>
+        <p class="mt-16">加载中...</p>
+      </div>
+
+      <div id="recordsContent">
+        <!-- 列表视图 -->
+        <div id="listView">
+          <div class="card">
+            <div class="card-header">
+              <h2>📈 考试记录</h2>
+              <button class="btn btn-success btn-sm" onclick="exportCSV()">📥 导出 CSV</button>
+            </div>
+
+            <!-- 筛选栏 -->
+            <div class="filter-bar">
+              <div class="filter-group">
+                <label>考生姓名</label>
+                <input type="text" id="filterName" placeholder="输入姓名搜索" style="width:140px">
+              </div>
+              <div class="filter-group">
+                <label>选择试卷</label>
+                <select id="filterExam" style="width:180px">
+                  <option value="">全部试卷</option>
+                </select>
+              </div>
+              <div class="filter-group">
+                <label>开始日期</label>
+                <input type="date" id="filterStartDate">
+              </div>
+              <div class="filter-group">
+                <label>结束日期</label>
+                <input type="date" id="filterEndDate">
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="applyFilters()">🔍 筛选</button>
+              <button class="btn btn-outline btn-sm" onclick="resetFilters()">重置</button>
+            </div>
+
+            <!-- 统计摘要 -->
+            <div id="statsSummary" class="stats-summary"></div>
+
+            <!-- 记录列表 -->
+            <div id="recordList"></div>
+          </div>
+        </div>
+
+        <!-- 详情视图 -->
+        <div id="detailView" style="display:none">
+          <div class="back-btn" onclick="showListView()" style="cursor:pointer;color:#2563eb;font-size:14px;display:inline-flex;align-items:center;gap:4px;margin-bottom:16px">← 返回记录列表</div>
+          <div class="card">
+            <div class="card-header">
+              <h2 id="detailTitle">记录详情</h2>
+            </div>
+            <div id="detailContent"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api';
+    let allRecords = [];
+    let allExams = [];
+
+    document.addEventListener('DOMContentLoaded', () => {
+      checkAuth();
+      loadData();
+    });
+
+    function checkAuth() {
+      const token = localStorage.getItem('adminToken');
+      if (!token) { window.location.href = '/admin/login.html'; return; }
+      const adminInfo = JSON.parse(localStorage.getItem('adminInfo') || '{}');
+      document.getElementById('userInfo').textContent = `${adminInfo.username} (${adminInfo.role})`;
+    }
+
+    function logout() {
+      localStorage.removeItem('adminToken');
+      localStorage.removeItem('adminInfo');
+      window.location.href = '/admin/login.html';
+    }
+
+    function navigate(page) {
+      const paths = { 'dashboard': '/admin/dashboard.html', 'questions': '/admin/questions.html', 'exam-create': '/admin/exam-create.html', 'exams': '/admin/exams.html', 'examinees': '/admin/examinees.html', 'sessions': '/admin/sessions.html', 'records': '/admin/records.html', 'admins': '/admin/admins.html' };
+      window.location.href = paths[page] || paths.dashboard;
+    }
+
+    function getHeaders() {
+      return { 'Authorization': `Bearer ${localStorage.getItem('adminToken')}`, 'Content-Type': 'application/json' };
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      const div = document.createElement('div');
+      div.textContent = String(str);
+      return div.innerHTML;
+    }
+
+    function formatDate(dateStr) {
+      if (!dateStr) return '-';
+      return new Date(dateStr).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function formatDateShort(dateStr) {
+      if (!dateStr) return '';
+      const d = new Date(dateStr);
+      return d.toISOString().split('T')[0];
+    }
+
+    async function loadData() {
+      try {
+        const [recordRes, examRes] = await Promise.all([
+          fetch(`${API_BASE}/admin/records`, { headers: getHeaders() }),
+          fetch(`${API_BASE}/admin/exams`, { headers: getHeaders() })
+        ]);
+        const recordResult = await recordRes.json();
+        const examResult = await examRes.json();
+        if (!recordResult.success) throw new Error(recordResult.message);
+        if (!examResult.success) throw new Error(examResult.message);
+
+        allRecords = recordResult.data.records || [];
+        allExams = examResult.data.exams || [];
+
+        document.getElementById('loadingState').classList.add('hidden');
+        populateExamFilter();
+        renderRecords(allRecords);
+      } catch (err) {
+        document.getElementById('loadingState').classList.add('hidden');
+        document.getElementById('recordsContent').innerHTML = `<div class="alert alert-error">加载失败: ${err.message}</div>`;
+      }
+    }
+
+    function populateExamFilter() {
+      const select = document.getElementById('filterExam');
+      select.innerHTML = '<option value="">全部试卷</option>';
+      allExams.forEach(e => {
+        select.innerHTML += `<option value="${e.id}">${escapeHtml(e.title)}</option>`;
+      });
+    }
+
+    function getExamTitle(examId) {
+      const exam = allExams.find(e => e.id === examId);
+      return exam ? exam.title : examId;
+    }
+
+    function getScoreClass(score, total) {
+      const pct = total > 0 ? score / total : 0;
+      if (pct >= 0.8) return 'score-high';
+      if (pct >= 0.6) return 'score-medium';
+      return 'score-low';
+    }
+
+    // ==================== 筛选 ====================
+
+    function applyFilters() {
+      const name = document.getElementById('filterName').value.trim();
+      const examId = document.getElementById('filterExam').value;
+      const startDate = document.getElementById('filterStartDate').value;
+      const endDate = document.getElementById('filterEndDate').value;
+
+      let filtered = [...allRecords];
+
+      if (name) {
+        filtered = filtered.filter(r => r.name.includes(name));
+      }
+      if (examId) {
+        filtered = filtered.filter(r => r.examId === examId);
+      }
+      if (startDate) {
+        filtered = filtered.filter(r => new Date(r.endTime) >= new Date(startDate));
+      }
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        filtered = filtered.filter(r => new Date(r.endTime) <= end);
+      }
+
+      renderRecords(filtered);
+    }
+
+    function resetFilters() {
+      document.getElementById('filterName').value = '';
+      document.getElementById('filterExam').value = '';
+      document.getElementById('filterStartDate').value = '';
+      document.getElementById('filterEndDate').value = '';
+      renderRecords(allRecords);
+    }
+
+    // ==================== 渲染记录列表 ====================
+
+    function renderRecords(records) {
+      // 统计
+      const totalStudents = new Set(records.map(r => r.name)).size;
+      const avgScore = records.length > 0 ? Math.round(records.reduce((sum, r) => sum + (r.score || 0), 0) / records.length) : 0;
+      const totalScore = records.reduce((sum, r) => sum + (r.total || 0), 0);
+      const passCount = records.filter(r => r.total > 0 && (r.score / r.total) >= 0.6).length;
+
+      document.getElementById('statsSummary').innerHTML = `
+        <div class="stat-box"><div class="num">${records.length}</div><div class="label">考试次数</div></div>
+        <div class="stat-box"><div class="num">${totalStudents}</div><div class="label">考生人数</div></div>
+        <div class="stat-box"><div class="num">${avgScore}</div><div class="label">平均分</div></div>
+        <div class="stat-box"><div class="num">${passCount}</div><div class="label">及格人数</div></div>
+      `;
+
+      const container = document.getElementById('recordList');
+      if (records.length === 0) {
+        container.innerHTML = '<div class="empty-state"><div class="empty-icon">📊</div><p>暂无考试记录</p></div>';
+        return;
+      }
+
+      container.innerHTML = records.map(r => {
+        const scoreClass = getScoreClass(r.score, r.total);
+        const start = new Date(r.startTime);
+        const end = new Date(r.endTime);
+        const duration = ((end - start) / 1000 / 60).toFixed(1);
+        return `
+          <div class="record-item" onclick="showDetailView('${r.id}')">
+            <div class="record-header">
+              <div>
+                <span class="record-name">${escapeHtml(r.name)}</span>
+                <span class="record-exam">${escapeHtml(r.examTitle || getExamTitle(r.examId))}</span>
+              </div>
+              <div class="record-score ${scoreClass}">${r.score} / ${r.total}</div>
+            </div>
+            <div class="record-meta">
+              <span>⏱ ${duration} 分钟</span>
+              <span>📅 ${formatDate(r.endTime)}</span>
+              ${r.wrongCount !== undefined ? `<span>❌ 错 ${r.wrongCount} 题</span>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ==================== 详情视图 ====================
+
+    function showDetailView(recordId) {
+      const record = allRecords.find(r => r.id === recordId);
+      if (!record) { alert('记录不存在'); return; }
+
+      document.getElementById('listView').style.display = 'none';
+      document.getElementById('detailView').style.display = 'block';
+      document.getElementById('detailTitle').textContent = `📄 ${escapeHtml(record.name)} - ${escapeHtml(record.examTitle || getExamTitle(record.examId))}`;
+
+      const start = new Date(record.startTime);
+      const end = new Date(record.endTime);
+      const duration = ((end - start) / 1000 / 60).toFixed(1);
+      const scoreClass = getScoreClass(record.score, record.total);
+
+      // 错题详情
+      let wrongHtml = '';
+      if (record.wrongQuestions && record.wrongQuestions.length > 0) {
+        wrongHtml = record.wrongQuestions.map(q => {
+          const typeLabel = { single: '单选题', multi: '多选题', judge: '判断题' }[q.type] || q.type;
+          const typeClass = { single: 'q-type-single', multi: 'q-type-multi', judge: 'q-type-judge' }[q.type] || '';
+          const userAnsDisplay = Array.isArray(q.userAnswer) ? q.userAnswer.join(', ') : String(q.userAnswer);
+          const correctAnsDisplay = Array.isArray(q.correctAnswer) ? q.correctAnswer.join(', ') : String(q.correctAnswer);
+
+          let optionsHtml = '';
+          if (q.options && Array.isArray(q.options)) {
+            optionsHtml = '<div style="margin-top:6px;font-size:13px;color:#64748b">' +
+              q.options.map((o, i) => `${String.fromCharCode(65 + i)}. ${escapeHtml(o)}`).join(' | ') + '</div>';
+          }
+
+          return `
+            <div class="wrong-q-item">
+              <div class="q-text">
+                <span class="q-type ${typeClass}" style="margin-right:6px">${typeLabel}</span>
+                ${escapeHtml(q.content)}
+              </div>
+              ${optionsHtml}
+              <div class="q-answer">
+                <span class="user-ans">你的答案: ${escapeHtml(userAnsDisplay)}</span>
+                &nbsp;|&nbsp;
+                <span class="correct-ans">正确答案: ${escapeHtml(correctAnsDisplay)}</span>
+              </div>
+              <div class="q-explanation">💡 ${escapeHtml(q.explanation || '无解析')}</div>
+            </div>
+          `;
+        }).join('');
+      } else {
+        wrongHtml = '<div class="alert alert-success" style="margin-top:12px">🎉 全部答对，没有错题！</div>';
+      }
+
+      // 得分详情
+      let detailHtml = '';
+      if (record.details) {
+        detailHtml = Object.entries(record.details).map(([catId, d]) => {
+          const catName = escapeHtml(getExamTitle(catId) || catId);
+          return `
+            <div class="detail-section">
+              <h4>📂 ${catName}</h4>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:13px">
+                <div style="background:#f8fafc;padding:8px;border-radius:6px;text-align:center">
+                  <div style="color:#1d4ed8;font-weight:600">单选</div>
+                  <div>${d.single.correct}/${d.single.total} 正确</div>
+                  <div style="color:#16a34a">${d.single.score} 分</div>
+                </div>
+                <div style="background:#f8fafc;padding:8px;border-radius:6px;text-align:center">
+                  <div style="color:#b45309;font-weight:600">多选</div>
+                  <div>${d.multi.correct}/${d.multi.total} 正确</div>
+                  <div style="color:#16a34a">${d.multi.score} 分</div>
+                </div>
+                <div style="background:#f8fafc;padding:8px;border-radius:6px;text-align:center">
+                  <div style="color:#15803d;font-weight:600">判断</div>
+                  <div>${d.judge.correct}/${d.judge.total} 正确</div>
+                  <div style="color:#16a34a">${d.judge.score} 分</div>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('detailContent').innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:20px">
+          <div style="background:#f8fafc;padding:16px;border-radius:8px;text-align:center">
+            <div style="font-size:12px;color:#64748b">考生</div>
+            <div style="font-size:20px;font-weight:700;color:#1e293b">${escapeHtml(record.name)}</div>
+          </div>
+          <div style="background:#f8fafc;padding:16px;border-radius:8px;text-align:center">
+            <div style="font-size:12px;color:#64748b">得分</div>
+            <div style="font-size:28px;font-weight:800;${scoreClass === 'score-high' ? 'color:#16a34a' : scoreClass === 'score-medium' ? 'color:#f59e0b' : 'color:#dc2626'}">${record.score} / ${record.total}</div>
+          </div>
+          <div style="background:#f8fafc;padding:16px;border-radius:8px;text-align:center">
+            <div style="font-size:12px;color:#64748b">用时</div>
+            <div style="font-size:20px;font-weight:700;color:#1e293b">${duration} 分钟</div>
+          </div>
+          <div style="background:#f8fafc;padding:16px;border-radius:8px;text-align:center">
+            <div style="font-size:12px;color:#64748b">考试时间</div>
+            <div style="font-size:14px;font-weight:600;color:#1e293b">${formatDate(record.endTime)}</div>
+          </div>
+        </div>
+
+        ${detailHtml}
+
+        <div class="detail-section">
+          <h4>❌ 错题回顾 (${record.wrongQuestions ? record.wrongQuestions.length : 0}题)</h4>
+          ${wrongHtml}
+        </div>
+      `;
+    }
+
+    function showListView() {
+      document.getElementById('listView').style.display = 'block';
+      document.getElementById('detailView').style.display = 'none';
+    }
+
+    // ==================== 导出 CSV ====================
+
+    async function exportCSV() {
+      try {
+        const params = new URLSearchParams();
+        const examId = document.getElementById('filterExam').value;
+        const startDate = document.getElementById('filterStartDate').value;
+        const endDate = document.getElementById('filterEndDate').value;
+        if (examId) params.append('examId', examId);
+        if (startDate) params.append('startDate', startDate);
+        if (endDate) params.append('endDate', endDate);
+
+        const url = `${API_BASE}/admin/records/export${params.toString() ? '?' + params.toString() : ''}`;
+        const res = await fetch(url, { headers: { 'Authorization': `Bearer ${localStorage.getItem('adminToken')}` } });
+        if (!res.ok) throw new Error('导出失败');
+
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `考试记录_${new Date().toISOString().split('T')[0]}.csv`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      } catch (err) {
+        alert('导出失败: ' + err.message);
+      }
+    }
+  </script>
+</body>
+</html>

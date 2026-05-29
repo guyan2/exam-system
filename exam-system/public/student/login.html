@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>考生登录 - 在线考试系统</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .exam-list {
+      margin-top: 20px;
+    }
+    .exam-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      transition: all 0.2s;
+    }
+    .exam-item:hover {
+      border-color: #2563eb;
+      background: #f8fafc;
+    }
+    .exam-item .exam-info h4 {
+      font-size: 15px;
+      color: #1e293b;
+      margin-bottom: 4px;
+    }
+    .exam-item .exam-info span {
+      font-size: 13px;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body>
+  <div class="login-page" id="app">
+    <div class="login-card">
+      <h2>📝 在线考试系统</h2>
+      <p class="subtitle">请输入您的姓名开始考试</p>
+
+      <div id="loginForm">
+        <div class="form-group">
+          <label for="name">考生姓名</label>
+          <input type="text" id="name" class="form-input" placeholder="请输入您的姓名" maxlength="50" autocomplete="name">
+        </div>
+        <button class="btn btn-primary btn-lg" style="width:100%" onclick="handleLogin()">
+          进入考试
+        </button>
+        <div id="loginError" class="alert alert-error mt-16 hidden"></div>
+      </div>
+
+      <div id="examList" class="hidden">
+        <div class="flex-between mb-16">
+          <h3 style="font-size:16px">欢迎, <span id="studentName"></span></h3>
+          <button class="btn btn-outline btn-sm" onclick="logout()">退出</button>
+        </div>
+        <p style="color:#64748b;font-size:14px;margin-bottom:16px">请选择要参加的考试：</p>
+        <div id="examsContainer" class="exam-list"></div>
+        <div id="examError" class="alert alert-error mt-16 hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api';
+
+    // ==================== 设备指纹生成 ====================
+    // 用于设备绑定防作弊，同一设备同一试卷只能一个考生使用
+    function getDeviceFingerprint() {
+      let fp = localStorage.getItem('deviceFingerprint');
+      if (!fp) {
+        const components = [
+          navigator.userAgent,
+          navigator.language,
+          screen.width,
+          screen.height,
+          screen.colorDepth,
+          new Date().getTimezoneOffset(),
+          navigator.hardwareConcurrency || ''
+        ];
+        fp = 'fp_' + btoa(components.join('|')).replace(/=/g, '').substring(0, 32);
+        localStorage.setItem('deviceFingerprint', fp);
+      }
+      return fp;
+    }
+
+    // ==================== 令牌管理 ====================
+
+    function getToken() {
+      return localStorage.getItem('studentToken');
+    }
+
+    function setToken(token) {
+      localStorage.setItem('studentToken', token);
+    }
+
+    function clearToken() {
+      localStorage.removeItem('studentToken');
+      localStorage.removeItem('studentName');
+    }
+
+    // ==================== 登录 ====================
+
+    async function handleLogin() {
+      const name = document.getElementById('name').value.trim();
+      const errorEl = document.getElementById('loginError');
+      
+      if (!name) {
+        errorEl.textContent = '请输入您的姓名';
+        errorEl.classList.remove('hidden');
+        return;
+      }
+
+      errorEl.classList.add('hidden');
+
+      try {
+        const res = await fetch(`${API_BASE}/student/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ 
+            name,
+            deviceFingerprint: getDeviceFingerprint()
+          })
+        });
+        const data = await res.json();
+
+        if (data.success) {
+          // 存储令牌和姓名（姓名仅用于显示，身份验证依赖令牌）
+          setToken(data.data.token);
+          localStorage.setItem('studentName', name);
+          showExamList(name, data.data.exams);
+        } else {
+          errorEl.textContent = data.message || '登录失败';
+          errorEl.classList.remove('hidden');
+        }
+      } catch (err) {
+        errorEl.textContent = '网络错误，请检查服务器连接';
+        errorEl.classList.remove('hidden');
+      }
+    }
+
+    function showExamList(name, exams) {
+      document.getElementById('loginForm').classList.add('hidden');
+      document.getElementById('examList').classList.remove('hidden');
+      document.getElementById('studentName').textContent = name;
+
+      const container = document.getElementById('examsContainer');
+      
+      if (!exams || exams.length === 0) {
+        container.innerHTML = '<div class="empty-state"><div class="empty-icon">📋</div><p>暂无可用考试</p></div>';
+        return;
+      }
+
+      container.innerHTML = exams.map(exam => `
+        <div class="exam-item">
+          <div class="exam-info">
+            <h4>${escapeHtml(exam.title)}</h4>
+            <span>⏱ ${exam.timeLimit} 分钟</span>
+          </div>
+          <button class="btn btn-primary" onclick="startExam('${exam.id}')">
+            开始考试
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function startExam(examId) {
+      const token = getToken();
+      const name = localStorage.getItem('studentName');
+      if (!token || !name) {
+        logout();
+        return;
+      }
+      // 不再将 name 放在 URL 中！只传递 examId，exam.html 从令牌中获取身份
+      window.location.href = `/student/exam.html?examId=${examId}`;
+    }
+
+    function logout() {
+      clearToken();
+      location.reload();
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    // 检查是否已登录（令牌是否存在）
+    document.addEventListener('DOMContentLoaded', async () => {
+      const token = getToken();
+      const savedName = localStorage.getItem('studentName');
+      
+      if (token && savedName) {
+        // 验证令牌是否仍然有效
+        try {
+          const res = await fetch(`${API_BASE}/student/verify`, {
+            headers: { 'X-Student-Token': token }
+          });
+          const data = await res.json();
+          
+          if (data.success) {
+            document.getElementById('name').value = savedName;
+            handleLogin();
+          } else {
+            // 令牌过期，清除
+            clearToken();
+          }
+        } catch {
+          // 网络错误，尝试用本地缓存的令牌
+          document.getElementById('name').value = savedName;
+          handleLogin();
+        }
+      }
+    });
+  </script>
+</body>
+</html>

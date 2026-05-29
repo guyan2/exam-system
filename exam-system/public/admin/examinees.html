@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>考试人管理 - 在线考试系统</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .examinee-tabs { display: flex; gap: 8px; margin-bottom: 20px; }
+    .examinee-tabs .tab-btn { padding: 8px 20px; border: 1px solid #d1d5db; background: white; border-radius: 8px; cursor: pointer; font-size: 14px; transition: all 0.2s; }
+    .examinee-tabs .tab-btn:hover { border-color: #2563eb; color: #2563eb; }
+    .examinee-tabs .tab-btn.active { background: #2563eb; color: white; border-color: #2563eb; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    .examinee-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 6px; transition: all 0.2s; }
+    .examinee-item:hover { border-color: #2563eb; }
+    .examinee-item .examinee-info { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .examinee-item .examinee-name { font-weight: 500; font-size: 14px; }
+    .examinee-item .examinee-meta { font-size: 12px; color: #94a3b8; }
+    .batch-textarea { width: 100%; min-height: 200px; padding: 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; font-family: inherit; resize: vertical; outline: none; }
+    .batch-textarea:focus { border-color: #2563eb; }
+    .batch-hint { font-size: 12px; color: #94a3b8; margin-top: 6px; }
+    .import-result { margin-top: 16px; padding: 12px; border-radius: 8px; display: none; }
+    .import-result.success { display: block; background: #f0fdf4; border: 1px solid #86efac; color: #16a34a; }
+    .import-result.error { display: block; background: #fef2f2; border: 1px solid #fca5a5; color: #dc2626; }
+    .import-result .result-item { font-size: 13px; padding: 2px 0; }
+    .import-result .result-item.fail { color: #dc2626; }
+    .import-result .result-item.ok { color: #16a34a; }
+    .exam-select { min-width: 200px; }
+    .empty-state { text-align: center; padding: 40px 20px; color: #94a3b8; }
+    .empty-state .icon { font-size: 48px; margin-bottom: 12px; }
+    .empty-state p { font-size: 14px; }
+    .stats-bar { display: flex; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+    .stats-bar .stat { background: #f8fafc; padding: 10px 16px; border-radius: 8px; font-size: 13px; }
+    .stats-bar .stat strong { font-size: 18px; color: #2563eb; }
+    .filter-bar { display: flex; gap: 12px; align-items: flex-end; margin-bottom: 16px; flex-wrap: wrap; }
+    .filter-bar .form-group { margin-bottom: 0; }
+    .search-input { min-width: 200px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-content">
+      <h1>👤 考试人管理</h1>
+      <div>
+        <span class="user-info" id="userInfo"></span>
+        <button class="logout-btn" onclick="logout()" style="margin-left:12px">退出登录</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dashboard-layout">
+    <div class="sidebar">
+      <div class="nav-item" onclick="navigate('dashboard')">📊 概览</div>
+      <div class="nav-item" onclick="navigate('questions')">📚 题库管理</div>
+      <div class="nav-item" onclick="navigate('exam-create')">📝 组卷管理</div>
+      <div class="nav-item" onclick="navigate('exams')">📋 试卷列表</div>
+      <div class="nav-item active" onclick="navigate('examinees')">👤 考试人管理</div>
+      <div class="nav-item" onclick="navigate('sessions')">🔐 会话管理</div>
+      <div class="nav-item" onclick="navigate('records')">📈 考试记录</div>
+      <div class="nav-item" onclick="navigate('admins')">👥 管理员管理</div>
+    </div>
+
+    <div class="dashboard-content">
+      <div id="loadingState" class="loading">
+        <div class="loading-spinner"></div>
+        <p class="mt-16">加载中...</p>
+      </div>
+
+      <div id="examineesContent" style="display:none">
+        <!-- 统计信息 -->
+        <div class="stats-bar" id="statsBar">
+          <div class="stat">考试人总数: <strong id="totalCount">0</strong></div>
+          <div class="stat">涉及试卷: <strong id="examCount">0</strong></div>
+        </div>
+
+        <!-- 过滤和搜索 -->
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-header">
+            <h2>🔍 筛选</h2>
+          </div>
+          <div style="padding:16px">
+            <div class="filter-bar">
+              <div class="form-group">
+                <label>按试卷筛选</label>
+                <select class="form-select exam-select" id="examFilter" onchange="onFilterChange()">
+                  <option value="">全部试卷</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>搜索姓名</label>
+                <input type="text" class="form-input search-input" id="searchInput" placeholder="输入姓名搜索..." oninput="onFilterChange()">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 标签页 -->
+        <div class="examinee-tabs">
+          <button class="tab-btn active" onclick="switchTab('list')">📋 名单列表</button>
+          <button class="tab-btn" onclick="switchTab('add')">➕ 添加考试人</button>
+          <button class="tab-btn" onclick="switchTab('batch')">📥 批量导入</button>
+        </div>
+
+        <!-- 名单列表 -->
+        <div class="tab-content active" id="tabList">
+          <div class="card">
+            <div class="card-header">
+              <h2>📋 考试人名单</h2>
+              <div style="display:flex;gap:8px">
+                <button class="btn btn-primary btn-sm" onclick="generateSessions()">🎯 生成试卷</button>
+                <button class="btn btn-danger btn-sm" onclick="clearAllExaminees()">🗑 清空全部</button>
+              </div>
+            </div>
+            <div id="examineeList">
+              <div class="empty-state">
+                <div class="icon">📭</div>
+                <p>暂无考试人，请先添加</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 添加单个 -->
+        <div class="tab-content" id="tabAdd">
+          <div class="card">
+            <div class="card-header">
+              <h2>➕ 添加考试人</h2>
+            </div>
+            <div style="padding:16px">
+              <div class="form-row" style="gap:12px">
+                <div class="form-group" style="margin-bottom:0;flex:1">
+                  <label>选择试卷 <span style="color:#dc2626">*</span></label>
+                  <select class="form-select" id="addExamSelect">
+                    <option value="">-- 请选择试卷 --</option>
+                  </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0;flex:1">
+                  <label>考生姓名 <span style="color:#dc2626">*</span></label>
+                  <input type="text" class="form-input" id="singleName" placeholder="输入考生姓名">
+                </div>
+                <button class="btn btn-primary" onclick="addSingleExaminee()" style="align-self:flex-end;height:40px">添加</button>
+              </div>
+              <div id="singleResult" style="margin-top:12px;font-size:13px"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 批量导入 -->
+        <div class="tab-content" id="tabBatch">
+          <div class="card">
+            <div class="card-header">
+              <h2>📥 批量导入考试人</h2>
+            </div>
+            <div style="padding:16px">
+              <div class="form-group">
+                <label>选择试卷 <span style="color:#dc2626">*</span></label>
+                <select class="form-select exam-select" id="batchExamSelect">
+                  <option value="">-- 请选择试卷 --</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin-top:12px">
+                <label>考生名单（每行一个姓名）</label>
+                <textarea class="batch-textarea" id="batchNames" placeholder="张三&#10;李四&#10;王五&#10;赵六"></textarea>
+                <div class="batch-hint">每行输入一个考生姓名，支持同时添加多人</div>
+              </div>
+              <button class="btn btn-primary" onclick="batchAddExaminees()">📥 批量导入</button>
+              <div id="batchResult" class="import-result"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api';
+    let allExaminees = [];
+    let exams = [];
+
+    // 检查登录状态
+    const token = localStorage.getItem('adminToken');
+    const userInfo = JSON.parse(localStorage.getItem('adminUserInfo') || '{}');
+    if (!token) {
+      window.location.href = '/admin/login.html';
+    }
+    document.getElementById('userInfo').textContent = '👋 ' + (userInfo.username || '管理员');
+
+    function logout() {
+      localStorage.removeItem('adminToken');
+      localStorage.removeItem('adminUserInfo');
+      window.location.href = '/admin/login.html';
+    }
+
+    function navigate(page) {
+      const paths = { 'dashboard': '/admin/dashboard.html', 'questions': '/admin/questions.html', 'exam-create': '/admin/exam-create.html', 'exams': '/admin/exams.html', 'examinees': '/admin/examinees.html', 'sessions': '/admin/sessions.html', 'records': '/admin/records.html', 'admins': '/admin/admins.html' };
+      if (paths[page]) window.location.href = paths[page];
+    }
+
+    async function apiFetch(url, options = {}) {
+      const headers = { ...options.headers, 'Authorization': 'Bearer ' + token };
+      if (!options.headers || !options.headers['Content-Type']) {
+        headers['Content-Type'] = 'application/json';
+      }
+      const res = await fetch(API_BASE + url, { ...options, headers });
+      return res.json();
+    }
+
+    // 填充试卷下拉框
+    function populateExamSelects() {
+      const selects = ['examFilter', 'addExamSelect', 'batchExamSelect'];
+      selects.forEach(id => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        const currentVal = sel.value;
+        sel.innerHTML = id === 'examFilter' ? '<option value="">全部试卷</option>' : '<option value="">-- 请选择试卷 --</option>';
+        exams.forEach(e => {
+          const opt = document.createElement('option');
+          opt.value = e.id;
+          opt.textContent = e.title;
+          sel.appendChild(opt);
+        });
+        if (currentVal) sel.value = currentVal;
+      });
+    }
+
+    // 加载试卷列表
+    async function loadExams() {
+      try {
+        const data = await apiFetch('/admin/exams');
+        if (data.success) {
+          exams = (data.data && data.data.exams) || [];
+          populateExamSelects();
+        }
+      } catch (err) {
+        console.error('加载试卷列表失败:', err);
+      }
+    }
+
+    // 加载所有考试人
+    async function loadExaminees() {
+      document.getElementById('loadingState').style.display = 'flex';
+      document.getElementById('examineesContent').style.display = 'none';
+      try {
+        const data = await apiFetch('/admin/examinees');
+        if (data.success) {
+          allExaminees = (data.data && data.data.examinees) || [];
+        }
+      } catch (err) {
+        console.error('加载考试人列表失败:', err);
+        allExaminees = [];
+      }
+      document.getElementById('loadingState').style.display = 'none';
+      document.getElementById('examineesContent').style.display = 'block';
+      renderExaminees();
+    }
+
+    // 筛选条件变化
+    function onFilterChange() {
+      renderExaminees();
+    }
+
+    // 渲染考试人列表
+    function renderExaminees() {
+      const examFilter = document.getElementById('examFilter').value;
+      const searchText = document.getElementById('searchInput').value.trim().toLowerCase();
+
+      let filtered = allExaminees;
+      if (examFilter) {
+        filtered = filtered.filter(e => e.examId === examFilter);
+      }
+      if (searchText) {
+        filtered = filtered.filter(e => e.name.toLowerCase().includes(searchText));
+      }
+
+      // 统计
+      const uniqueExams = new Set(filtered.map(e => e.examId));
+      document.getElementById('totalCount').textContent = filtered.length;
+      document.getElementById('examCount').textContent = uniqueExams.size;
+
+      const container = document.getElementById('examineeList');
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="empty-state"><div class="icon">📭</div><p>暂无考试人，请先添加</p></div>';
+        return;
+      }
+      container.innerHTML = filtered.map((e, i) => {
+        const examTitle = exams.find(x => x.id === e.examId)?.title || e.examId || '未知';
+        const date = e.createdAt ? new Date(e.createdAt).toLocaleString('zh-CN') : '';
+        return `<div class="examinee-item">
+          <div class="examinee-info">
+            <span style="color:#94a3b8;font-size:12px">${i + 1}.</span>
+            <span class="examinee-name">${escapeHtml(e.name)}</span>
+            <span class="examinee-meta">📋 ${escapeHtml(examTitle)}</span>
+            ${date ? `<span class="examinee-meta">🕐 ${date}</span>` : ''}
+          </div>
+          <button class="btn btn-danger btn-sm" onclick="removeExaminee('${escapeHtml(e.name)}', '${e.examId}')">移除</button>
+        </div>`;
+      }).join('');
+    }
+
+    // 批量生成试卷
+    async function generateSessions() {
+      const examFilter = document.getElementById('examFilter').value;
+      if (!examFilter) {
+        alert('请先在筛选栏中选择一个试卷，然后点击"生成试卷"为该试卷的所有考试人生成题目');
+        return;
+      }
+      const examTitle = exams.find(e => e.id === examFilter)?.title || examFilter;
+      if (!confirm(`确定为「${examTitle}」的所有考试人从题库抽取题目生成试卷吗？\n每个考生将获得独立的随机试卷。`)) return;
+      
+      const btn = document.querySelector('.btn-primary.btn-sm');
+      const origText = btn.textContent;
+      btn.textContent = '⏳ 生成中...';
+      btn.disabled = true;
+      
+      try {
+        const data = await apiFetch('/admin/examinees/generate-sessions', {
+          method: 'POST',
+          body: JSON.stringify({ examId: examFilter })
+        });
+        if (data.success) {
+          const result = data.data || {};
+          let msg = `✅ 成功为 ${result.success} 位考生生成试卷`;
+          if (result.failed && result.failed.length > 0) {
+            const reasons = result.failed.map(f => `${f.name}（${f.reason}）`).join('、');
+            msg += `\n❌ ${result.failed.length} 人失败：${reasons}`;
+          }
+          alert(msg);
+        } else {
+          alert('生成失败：' + (data.message || '未知错误'));
+        }
+      } catch (err) {
+        alert('生成失败：' + err.message);
+      } finally {
+        btn.textContent = origText;
+        btn.disabled = false;
+      }
+    }
+
+    // 添加单个考试人
+    async function addSingleExaminee() {
+      const examId = document.getElementById('addExamSelect').value;
+      const name = document.getElementById('singleName').value.trim();
+      if (!examId) { document.getElementById('singleResult').innerHTML = '<span style="color:#dc2626">请选择试卷</span>'; return; }
+      if (!name) { document.getElementById('singleResult').innerHTML = '<span style="color:#dc2626">请输入考生姓名</span>'; return; }
+      const data = await apiFetch('/admin/examinees', {
+        method: 'POST',
+        body: JSON.stringify({ name, examId })
+      });
+      if (data.success) {
+        document.getElementById('singleResult').innerHTML = '<span style="color:#16a34a">✅ 添加成功</span>';
+        document.getElementById('singleName').value = '';
+        loadExaminees();
+      } else {
+        document.getElementById('singleResult').innerHTML = '<span style="color:#dc2626">❌ ' + (data.message || '添加失败') + '</span>';
+      }
+    }
+
+    // 批量导入
+    async function batchAddExaminees() {
+      const examId = document.getElementById('batchExamSelect').value;
+      const text = document.getElementById('batchNames').value.trim();
+      if (!examId) { showBatchResult('error', '请先选择试卷'); return; }
+      if (!text) { showBatchResult('error', '请输入考生姓名'); return; }
+      const names = text.split('\n').map(s => s.trim()).filter(s => s.length > 0);
+      if (names.length === 0) { showBatchResult('error', '未检测到有效的姓名'); return; }
+      const data = await apiFetch('/admin/examinees/batch', {
+        method: 'POST',
+        body: JSON.stringify({ names, examId })
+      });
+      if (data.success) {
+        const result = data.data || {};
+        const successCount = result.success || 0;
+        const failed = result.failed || [];
+        let html = `<div class="result-item ok">✅ 成功导入 ${successCount} 人</div>`;
+        if (failed.length > 0) {
+          html += `<div class="result-item fail">❌ 失败 ${failed.length} 人：${failed.join('、')}</div>`;
+        }
+        showBatchResult('success', html);
+        document.getElementById('batchNames').value = '';
+        loadExaminees();
+      } else {
+        showBatchResult('error', data.message || '导入失败');
+      }
+    }
+
+    function showBatchResult(type, msg) {
+      const el = document.getElementById('batchResult');
+      el.className = 'import-result ' + (type === 'error' ? 'error' : 'success');
+      el.innerHTML = msg;
+      el.style.display = 'block';
+    }
+
+    // 移除考试人
+    async function removeExaminee(name, examId) {
+      if (!confirm(`确定要将「${name}」从考试名单中移除吗？`)) return;
+      const data = await apiFetch('/admin/examinees', {
+        method: 'DELETE',
+        body: JSON.stringify({ name, examId })
+      });
+      if (data.success) {
+        loadExaminees();
+      } else {
+        alert(data.message || '移除失败');
+      }
+    }
+
+    // 清空全部（按当前筛选）
+    async function clearAllExaminees() {
+      const examFilter = document.getElementById('examFilter').value;
+      let msg = '确定要清空所有考试人吗？此操作不可撤销！';
+      if (examFilter) {
+        const examTitle = exams.find(e => e.id === examFilter)?.title || examFilter;
+        msg = `确定要清空「${examTitle}」的所有考试人吗？此操作不可撤销！`;
+      }
+      if (!confirm(msg)) return;
+
+      if (examFilter) {
+        // 清空指定试卷
+        const data = await apiFetch('/admin/examinees/clear', {
+          method: 'DELETE',
+          body: JSON.stringify({ examId: examFilter })
+        });
+        if (data.success) {
+          loadExaminees();
+        } else {
+          alert(data.message || '清空失败');
+        }
+      } else {
+        // 清空所有试卷 - 逐个清空
+        if (!confirm('未选择特定试卷，将清空所有考试人（所有试卷）。确定继续？')) return;
+        const examIds = [...new Set(allExaminees.map(e => e.examId))];
+        for (const eid of examIds) {
+          await apiFetch('/admin/examinees/clear', {
+            method: 'DELETE',
+            body: JSON.stringify({ examId: eid })
+          });
+        }
+        loadExaminees();
+      }
+    }
+
+    // 切换标签页
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      if (tab === 'list') {
+        document.querySelector('.tab-btn:nth-child(1)').classList.add('active');
+        document.getElementById('tabList').classList.add('active');
+      } else if (tab === 'add') {
+        document.querySelector('.tab-btn:nth-child(2)').classList.add('active');
+        document.getElementById('tabAdd').classList.add('active');
+      } else if (tab === 'batch') {
+        document.querySelector('.tab-btn:nth-child(3)').classList.add('active');
+        document.getElementById('tabBatch').classList.add('active');
+      }
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    // 初始化
+    async function init() {
+      await loadExams();
+      await loadExaminees();
+    }
+    init();
+  </script>
+</body>
+</html>

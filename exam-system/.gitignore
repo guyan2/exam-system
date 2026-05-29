@@ -1,0 +1,9 @@
+node_modules/
+.env
+data/*.enc
+data/admins.json
+data/exams.json
+data/records.json
+data/sessions.json
+server.log
+npm-debug.log*

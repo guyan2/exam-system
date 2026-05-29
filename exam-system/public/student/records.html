@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>考试记录 - 在线考试系统</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="header">
+    <div class="header-content">
+      <h1>📝 我的考试记录</h1>
+      <div>
+        <span class="user-info" id="userInfo"></span>
+        <button class="logout-btn" onclick="goBack()" style="margin-left:12px">返回考试</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="container">
+    <div id="loadingState" class="loading">
+      <div class="loading-spinner"></div>
+      <p class="mt-16">加载中...</p>
+    </div>
+
+    <div id="recordsContent" class="hidden">
+      <div class="card">
+        <div class="card-header">
+          <h2>考试记录</h2>
+          <span style="font-size:13px;color:#64748b" id="recordCount"></span>
+        </div>
+        <div id="recordsContainer"></div>
+      </div>
+    </div>
+
+    <div id="emptyState" class="card hidden">
+      <div class="empty-state">
+        <div class="empty-icon">📋</div>
+        <p>暂无考试记录</p>
+        <button class="btn btn-primary mt-16" onclick="goBack()">去考试</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api';
+
+    function getToken() {
+      return localStorage.getItem('studentToken');
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      const token = getToken();
+      const name = localStorage.getItem('studentName');
+      
+      if (!token || !name) {
+        window.location.href = '/student/login.html';
+        return;
+      }
+
+      document.getElementById('userInfo').textContent = `考生: ${name}`;
+      await loadRecords(name, token);
+    });
+
+    async function loadRecords(name, token) {
+      try {
+        const res = await fetch(`${API_BASE}/records`, {
+          headers: { 'X-Student-Token': token }
+        });
+        const result = await res.json();
+
+        document.getElementById('loadingState').classList.add('hidden');
+
+        if (result.success && result.data.records.length > 0) {
+          renderRecords(result.data.records);
+          document.getElementById('recordsContent').classList.remove('hidden');
+        } else {
+          document.getElementById('emptyState').classList.remove('hidden');
+        }
+      } catch (err) {
+        document.getElementById('loadingState').classList.add('hidden');
+        document.getElementById('emptyState').classList.remove('hidden');
+        document.querySelector('#emptyState p').textContent = '加载失败，请检查服务器连接';
+      }
+    }
+
+    function renderRecords(records) {
+      const container = document.getElementById('recordsContainer');
+      document.getElementById('recordCount').textContent = `共 ${records.length} 条记录`;
+
+      container.innerHTML = `
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>试卷名称</th>
+                <th>得分</th>
+                <th>考试时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${records.map(r => `
+                <tr>
+                  <td><strong>${escapeHtml(r.examTitle)}</strong></td>
+                  <td>
+                    <span class="badge ${r.score >= r.total * 0.6 ? 'badge-success' : 'badge-danger'}">
+                      ${r.score} / ${r.total}
+                    </span>
+                  </td>
+                  <td style="font-size:13px;color:#64748b">${formatDate(r.endTime)}</td>
+                  <td>
+                    <button class="btn btn-outline btn-sm" onclick="viewDetail('${r.id}')">
+                      查看详情
+                    </button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+
+      // 存储记录数据用于查看详情
+      window.recordsData = records;
+    }
+
+    function viewDetail(recordId) {
+      const record = window.recordsData?.find(r => r.id === recordId);
+      if (!record) return;
+
+      const wrongQuestions = record.wrongQuestions || [];
+      const typeNames = { single: '单选题', multi: '多选题', judge: '判断题' };
+
+      let detailHtml = `
+        <div class="card" style="margin-top:16px">
+          <div class="card-header">
+            <h3>${escapeHtml(record.examTitle)} - 详情</h3>
+            <button class="btn btn-outline btn-sm" onclick="closeDetail()">关闭</button>
+          </div>
+          <div style="margin-bottom:16px">
+            <span class="badge ${record.score >= record.total * 0.6 ? 'badge-success' : 'badge-danger'}" style="font-size:16px;padding:4px 16px">
+              得分: ${record.score} / ${record.total}
+            </span>
+            <span style="margin-left:12px;font-size:13px;color:#64748b">
+              ${formatDate(record.endTime)}
+            </span>
+          </div>
+      `;
+
+      // 各题型统计
+      if (record.details) {
+        detailHtml += `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:16px">`;
+        Object.entries(record.details).forEach(([catId, catDetail]) => {
+          Object.entries(catDetail).forEach(([type, stat]) => {
+            if (stat.total > 0) {
+              detailHtml += `
+                <div class="result-stat" style="padding:8px">
+                  <div class="stat-label">${typeNames[type] || type}</div>
+                  <div class="stat-value" style="font-size:16px">${stat.correct}/${stat.total}</div>
+                  <div style="font-size:12px;color:#2563eb">${stat.score}分</div>
+                </div>
+              `;
+            }
+          });
+        });
+        detailHtml += `</div>`;
+      }
+
+      // 错题解析
+      if (wrongQuestions.length > 0) {
+        detailHtml += `<h4 style="margin-bottom:12px;color:#dc2626">错题解析（${wrongQuestions.length}题）</h4>`;
+        wrongQuestions.forEach((q, idx) => {
+          const userAnswer = Array.isArray(q.userAnswer) ? q.userAnswer.join(', ') : q.userAnswer;
+          const correctAnswer = Array.isArray(q.correctAnswer) ? q.correctAnswer.join(', ') : q.correctAnswer;
+
+          detailHtml += `
+            <div class="question-card wrong-question" style="margin-bottom:12px">
+              <div class="q-number">错题 ${idx + 1}</div>
+              <div class="q-content">${escapeHtml(q.content)}</div>
+              <div style="margin-top:8px">
+                <div class="user-answer">❌ 你的答案: ${escapeHtml(String(userAnswer))}</div>
+                <div class="correct-answer">✅ 正确答案: ${escapeHtml(String(correctAnswer))}</div>
+              </div>
+              <div class="explanation">
+                <strong>📖 解析：</strong>${escapeHtml(q.explanation || '无解析')}
+              </div>
+            </div>
+          `;
+        });
+      } else {
+        detailHtml += `<div class="alert alert-success">🎉 全部答对，没有错题！</div>`;
+      }
+
+      detailHtml += `</div>`;
+
+      // 移除已有的详情
+      closeDetail();
+      document.getElementById('recordsContainer').insertAdjacentHTML('afterend', detailHtml);
+    }
+
+    function closeDetail() {
+      const existing = document.querySelector('.card:last-child');
+      if (existing && existing.querySelector('.card-header h3')) {
+        existing.remove();
+      }
+    }
+
+    function goBack() {
+      window.location.href = '/student/login.html';
+    }
+
+    function formatDate(dateStr) {
+      if (!dateStr) return '-';
+      const d = new Date(dateStr);
+      return d.toLocaleString('zh-CN', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit'
+      });
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      const div = document.createElement('div');
+      div.textContent = String(str);
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>
